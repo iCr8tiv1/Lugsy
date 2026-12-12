@@ -63,7 +63,7 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
             .filter((m) => m.userId === ctx.userId && (m.status ?? 'active') === 'active')
             .flatMap((m) => {
               const o = fixture.organizations.find((x) => x.id === m.orgId && (x.status ?? 'active') === 'active');
-              return o ? [{ orgId: o.id, name: o.name, kind: o.kind, roleKeys: m.roleKeys }] : [];
+              return o ? [{ orgId: o.id, name: o.name, kind: o.kind, roleKeys: m.roleKeys, planKey: o.planKey, timeZone: 'America/New_York', currency: 'USD' }] : [];
             })
             .sort((a, b) => a.name.localeCompare(b.name) || a.orgId.localeCompare(b.orgId)),
       };

@@ -4,7 +4,7 @@
 
 -- Fixtures (as the database owner) ------------------------------------
 insert into core.plans (id, key, name, entitlements) values ('00000000-0000-7000-8000-000000000001','sql_test_plan','SQL test plan','{"features":[],"limits":{"max_vans":1,"max_seats":1,"api_rpm":60}}');
-insert into core.cells (key, region) values ('us-east-1','us-east');
+insert into core.cells (key, region) values ('us-east-1','us-east') on conflict (key) do nothing;
 insert into core.organizations (id, kind, name, plan_id, cell_key) values
   ('0000000a-0000-7000-8000-000000000000','fleet_operator','LUGSY Fleet','00000000-0000-7000-8000-000000000001','us-east-1'),
   ('0000000b-0000-7000-8000-000000000000','partner_company','Partner Tire Co','00000000-0000-7000-8000-000000000001','us-east-1');

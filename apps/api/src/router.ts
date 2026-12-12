@@ -28,6 +28,8 @@ export interface HandlerContext {
    * endpoints with side effects (online booking) use it to make their own writes retry-safe.
    */
   idempotencyKey: string | null;
+  /** The signed-in person's email, only when the identity provider has verified it. Null otherwise. */
+  verifiedEmail: string | null;
   /** The caller's network address (from the proxy header only when TRUST_PROXY is on), for extra per-address limits. */
   clientAddress: string;
   /** The selected organization: who is acting and the request's transaction. Org-scoped endpoints only. */
@@ -104,6 +106,7 @@ export function createRouter(app: Hono, deps: ApiDeps) {
     async function pipeline(c: Context, correlationId: string, span: { setAttribute(k: string, v: string): void }): Promise<Outcome> {
       // 1. Sign-in and the first rate limit (per address for anonymous calls, per user otherwise).
       let userId: string | null = null;
+      let verifiedEmail: string | null = null;
       let rate: RateDecision;
       const ipBucket = () => deps.rateLimiter.take(`ip:${clientIp(c, deps.trustProxy)}`, deps.limits.ipPerMinute, deps.now());
       if (scope === 'public') {
@@ -124,6 +127,7 @@ export function createRouter(app: Hono, deps: ApiDeps) {
           return fail(401, 'auth.invalid', 'The access token is invalid or expired', undefined, { 'WWW-Authenticate': 'Bearer error="invalid_token"' });
         }
         userId = identity.userId;
+        verifiedEmail = identity.emailVerified ? identity.email : null;
         rate = deps.rateLimiter.take(`user:${userId}`, deps.limits.userPerMinute, deps.now());
         if (!rate.allowed) return limited(rate, 'user');
       }
@@ -164,7 +168,7 @@ export function createRouter(app: Hono, deps: ApiDeps) {
         if (!checked.success) throw new ResponseContractError(issuesOf('response', checked.error));
         return checked.data;
       };
-      const base = { correlationId, userId, idempotencyKey: idempotencyKey ?? null, clientAddress: clientIp(c, deps.trustProxy) };
+      const base = { correlationId, userId, verifiedEmail, idempotencyKey: idempotencyKey ?? null, clientAddress: clientIp(c, deps.trustProxy) };
       const withRate = (o: Outcome): Outcome => ({ ...o, headers: { ...rateHeaders(rate), ...o.headers } });
 
       // 3a. Public and user-only endpoints.

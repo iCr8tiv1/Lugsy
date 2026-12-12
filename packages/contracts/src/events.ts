@@ -131,6 +131,19 @@ export const ShiftUpdatedV1 = z.object({
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
+/** organization.created, version 1 */
+export const OrganizationCreatedV1 = z.object({ orgId: uuid, kind: z.string(), planKey: z.string() });
+/** organization.updated, version 1: which settings changed, not their values. */
+export const OrganizationUpdatedV1 = z.object({ orgId: uuid, changed: z.array(z.enum(['name', 'time_zone'])) });
+/** member.invited, version 1. The address stays in the invitation record, out of the log. */
+export const MemberInvitedV1 = z.object({ invitationId: uuid, roleKeys: z.array(z.string()) });
+/** member.joined, version 1 */
+export const MemberJoinedV1 = z.object({ userId: uuid, roleKeys: z.array(z.string()), invitationId: uuid });
+/** member.updated, version 1 */
+export const MemberUpdatedV1 = z.object({ userId: uuid, roleKeys: z.array(z.string()), status: z.string(), version: z.number().int() });
+/** invitation.revoked and invitation.declined, version 1 */
+export const InvitationClosedV1 = z.object({ invitationId: uuid });
+
 /** tire.offer_created and tire.offer_updated, version 1 */
 export const TireOfferChangedV1 = z.object({ offerId: uuid, unitPriceCents: z.number().int(), active: z.boolean() });
 /** booking.page_updated, version 1 */
@@ -179,6 +192,13 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'organization.created': { version: 1, payload: OrganizationCreatedV1 },
+  'organization.updated': { version: 1, payload: OrganizationUpdatedV1 },
+  'member.invited': { version: 1, payload: MemberInvitedV1 },
+  'member.joined': { version: 1, payload: MemberJoinedV1 },
+  'member.updated': { version: 1, payload: MemberUpdatedV1 },
+  'invitation.revoked': { version: 1, payload: InvitationClosedV1 },
+  'invitation.declined': { version: 1, payload: InvitationClosedV1 },
   'tire.offer_created': { version: 1, payload: TireOfferChangedV1 },
   'tire.offer_updated': { version: 1, payload: TireOfferChangedV1 },
   'booking.page_updated': { version: 1, payload: BookingPageUpdatedV1 },

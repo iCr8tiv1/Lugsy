@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
 import { signWebhook } from '@lugsy/payments-adapter';
@@ -533,5 +533,94 @@ describe('online booking', () => {
     const page = BookingPage.parse(await (await send('GET', '/v1/booking-page', 'owner', org)).json());
     expect((await send('PUT', '/v1/booking-page', 'owner', org, { ...page, enabled: false }, 'ob-page-010')).status).toBe(200);
     expect(await codeOf(await pub('GET', base))).toBe('booking.page_not_found');
+  });
+});
+
+describe('company sign-up, members and invitations', () => {
+  let orgId = '';
+  const me = async (who: Who) => (await (await app.request('/v1/me', { headers: headers(who) })).json()) as { organizations: Array<{ id: string; roles: string[] }> };
+  const user = (method: string, path: string, who: Who, body?: unknown, key?: string) =>
+    app.request(path, { method, headers: headers(who, undefined, key ? { 'idempotency-key': key } : {}), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+  it('lets a signed-in person create a working company in one call, safely retried', async () => {
+    const body = { name: "Sam's Mobile Tires", kind: 'solo_operator', timeZone: 'America/Chicago' };
+    expect((await user('POST', '/v1/organizations', 'stranger', body)).status).toBe(400); // no Idempotency-Key
+    expect(await codeOf(await user('POST', '/v1/organizations', 'stranger', { ...body, timeZone: 'Mars/Olympus_Mons' }, 'signup-0000'))).toBe('organization.bad_time_zone');
+    const created = await user('POST', '/v1/organizations', 'stranger', body, 'signup-0001');
+    expect(created.status).toBe(201);
+    const org = MyOrganization.parse(await created.json());
+    expect(org).toMatchObject({ name: "Sam's Mobile Tires", kind: 'solo_operator', roles: ['owner'], planKey: 'solo', timeZone: 'America/Chicago', currency: 'USD' });
+    orgId = org.id;
+    expect(MyOrganization.parse(await (await user('POST', '/v1/organizations', 'stranger', body, 'signup-0001')).json()).id).toBe(orgId);
+    expect((await me('stranger')).organizations.map((o) => o.id)).toEqual([orgId]);
+
+    // The new owner can work in it straight away.
+    expect(Organization.parse(await (await send('GET', '/v1/organization', 'stranger', orgId)).json())).toMatchObject({ id: orgId, planKey: 'solo', version: 1 });
+    const renamed = Organization.parse(await (await send('PATCH', '/v1/organization', 'stranger', orgId, { version: 1, name: "Sam's Tires" }, 'org-upd-001')).json());
+    expect(renamed).toMatchObject({ name: "Sam's Tires", version: 2 });
+    expect(await codeOf(await send('PATCH', '/v1/organization', 'stranger', orgId, { version: 1, name: 'Stale' }, 'org-upd-002'))).toBe('organization.version_conflict');
+    expect((await send('POST', '/v1/customers', 'stranger', orgId, { name: 'First Customer' }, 'org-cust-01')).status).toBe(201);
+    const ev = await owner.query("select actor_kind, actor_user_id, payload from core.event_log where org_id = $1 and event_type = 'organization.created'", [orgId]);
+    expect(ev.rows[0]).toMatchObject({ actor_kind: 'user', actor_user_id: ids.stranger, payload: { orgId, kind: 'solo_operator', planKey: 'solo' } });
+  });
+
+  it('invites by email within the plan’s seats, and only the verified owner of the address can answer', async () => {
+    const roles = (await (await send('GET', '/v1/roles', 'stranger', orgId)).json()) as { items: Array<{ key: string; standard: boolean }> };
+    expect(roles.items.map((r) => r.key)).toEqual(expect.arrayContaining(['owner', 'manager', 'technician']));
+
+    const first = Invitation.parse(await (await send('POST', '/v1/invitations', 'stranger', orgId, { email: 'Nobody@Else.test', roleKeys: ['technician'] }, 'inv-0000001')).json());
+    expect(first).toMatchObject({ email: 'nobody@else.test', status: 'pending', expired: false });
+    expect(await codeOf(await send('POST', '/v1/invitations', 'stranger', orgId, { email: 'nobody@else.test', roleKeys: ['manager'] }, 'inv-0000002'))).toBe('invitation.already_invited');
+    expect(await codeOf(await send('POST', '/v1/invitations', 'stranger', orgId, { email: 'ola@alpha.test', roleKeys: ['manager'] }, 'inv-0000003'))).toBe('member.seat_limit'); // solo: two seats
+    expect(Invitation.parse(await (await send('POST', `/v1/invitations/${first.id}/revoke`, 'stranger', orgId, undefined, 'inv-0000004')).json()).status).toBe('revoked');
+    expect(await codeOf(await send('POST', '/v1/invitations', 'stranger', orgId, { email: 'ola@alpha.test', roleKeys: ['ghost_role'] }, 'inv-0000005'))).toBe('member.unknown_role');
+    const invite = Invitation.parse(await (await send('POST', '/v1/invitations', 'stranger', orgId, { email: 'ola@alpha.test', roleKeys: ['manager'] }, 'inv-0000006')).json());
+    expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'member.invited' and payload::text like '%alpha.test%'", [orgId])).toBe(0);
+
+    // The tech's email is unverified: no invitations show, and none can be answered.
+    expect(MyInvitations.parse(await (await user('GET', '/v1/me/invitations', 'tech')).json())).toEqual({ emailVerified: false, items: [] });
+    expect(await codeOf(await user('POST', `/v1/me/invitations/${invite.id}/accept`, 'tech', undefined, 'acc-000001'))).toBe('invitation.not_found');
+    const mine = MyInvitations.parse(await (await user('GET', '/v1/me/invitations', 'owner')).json());
+    expect(mine.items).toEqual([{ id: invite.id, organization: { id: orgId, name: "Sam's Tires" }, roleKeys: ['manager'], expiresAt: invite.expiresAt }]);
+
+    const joined = MyOrganization.parse(await (await user('POST', `/v1/me/invitations/${invite.id}/accept`, 'owner', undefined, 'acc-000002')).json());
+    expect(joined).toMatchObject({ id: orgId, roles: ['manager'] });
+    expect(MyOrganization.parse(await (await user('POST', `/v1/me/invitations/${invite.id}/accept`, 'owner', undefined, 'acc-000003')).json()).id).toBe(orgId);
+    expect((await me('owner')).organizations.map((o) => o.id)).toContain(orgId);
+    const members = (await (await send('GET', '/v1/members', 'stranger', orgId)).json()) as { items: Member[] };
+    expect(members.items.map((m) => [m.userId, m.roleKeys, m.status]).sort()).toEqual([[ids.owner, ['manager'], 'active'], [ids.stranger, ['owner'], 'active']].sort());
+  });
+
+  it('never lets anyone grant more than they hold, and always keeps an owner', async () => {
+    const list = async () => ((await (await send('GET', '/v1/members', 'stranger', orgId)).json()) as { items: Member[] }).items;
+    const find = async (u: string) => (await list()).find((m) => m.userId === u) as Member;
+    let manager = await find(ids.owner);
+    let boss = await find(ids.stranger);
+    // The manager cannot make themselves an owner, or touch the owner.
+    expect(await codeOf(await send('PATCH', `/v1/members/${ids.owner}`, 'owner', orgId, { version: manager.version, roleKeys: ['owner'] }, 'mem-000001'))).toBe('member.beyond_your_roles');
+    expect(await codeOf(await send('PATCH', `/v1/members/${ids.stranger}`, 'owner', orgId, { version: boss.version, status: 'suspended' }, 'mem-000002'))).toBe('member.beyond_your_roles');
+    // The owner cannot suspend themselves, or step down while they are the only owner.
+    expect(await codeOf(await send('PATCH', `/v1/members/${ids.stranger}`, 'stranger', orgId, { version: boss.version, status: 'suspended' }, 'mem-000003'))).toBe('member.own_status');
+    expect(await codeOf(await send('PATCH', `/v1/members/${ids.stranger}`, 'stranger', orgId, { version: boss.version, roleKeys: ['manager'] }, 'mem-000004'))).toBe('member.last_owner');
+    await expect(owner.query("update core.memberships set status = 'suspended' where org_id = $1 and user_id = $2", [orgId, ids.stranger])).rejects.toThrow(/at least one active owner/);
+    // Make the manager an owner; then the first owner may step down.
+    manager = Member.parse(await (await send('PATCH', `/v1/members/${ids.owner}`, 'stranger', orgId, { version: manager.version, roleKeys: ['owner'] }, 'mem-000005')).json());
+    expect(manager.roleKeys).toEqual(['owner']);
+    boss = Member.parse(await (await send('PATCH', `/v1/members/${ids.stranger}`, 'stranger', orgId, { version: boss.version, roleKeys: ['manager'] }, 'mem-000006')).json());
+    expect(boss.roleKeys).toEqual(['manager']);
+    expect(await codeOf(await send('PATCH', `/v1/members/${ids.stranger}`, 'stranger', orgId, { version: 1, roleKeys: ['technician'] }, 'mem-000007'))).toBe('member.version_conflict');
+    expect((await send('GET', '/v1/organization', 'stranger', orgId)).status).toBe(403); // org.manage is an owner's
+    expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'member.updated'", [orgId])).toBe(2);
+  });
+
+  it('declines, keeps other people’s invitations private, and keeps organizations apart', async () => {
+    const toSam = Invitation.parse(await (await send('POST', '/v1/invitations', 'owner', ids.fleet, { email: 'sam@stranger.test', roleKeys: ['dispatcher'] }, 'inv-0000101')).json());
+    expect(await codeOf(await user('POST', `/v1/me/invitations/${toSam.id}/accept`, 'owner', undefined, 'acc-000101'))).toBe('invitation.not_found');
+    expect((await user('POST', `/v1/me/invitations/${toSam.id}/decline`, 'stranger', undefined, 'dec-000101')).status).toBe(200);
+    expect(await codeOf(await user('POST', `/v1/me/invitations/${toSam.id}/accept`, 'stranger', undefined, 'acc-000102'))).toBe('invitation.not_found');
+    expect((await (await send('GET', '/v1/invitations', 'owner', ids.fleet)).json() as { items: Invitation[] }).items.find((i) => i.id === toSam.id)?.status).toBe('declined');
+    // The fleet's tech is not in Sam's company, and Sam's invitations are not the fleet's to see.
+    expect((await send('GET', '/v1/members', 'tech', orgId)).status).toBe(403);
+    expect(((await (await send('GET', '/v1/invitations', 'owner', ids.fleet)).json()) as { items: Invitation[] }).items.some((i) => i.email === 'nobody@else.test')).toBe(false);
   });
 });

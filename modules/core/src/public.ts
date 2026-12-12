@@ -28,3 +28,26 @@ export { organizationProfile, type OrganizationProfile } from './app/organizatio
 export { inServiceArea } from './app/zones';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';
 export { createPgWorkerDb, type WorkerDb, type ClaimedEvent, type PurgeResult, type Backlog } from './infra/pg-worker';
+export {
+  createOrganization,
+  getOrganization,
+  updateOrganization,
+  listRoles,
+  listMembers,
+  updateMember,
+  listInvitations,
+  createInvitation,
+  revokeInvitation,
+  myInvitations,
+  answerInvitation,
+  type CreateOrganizationResult,
+  type OrganizationView,
+  type UpdateOrganizationResult,
+  type RoleView,
+  type MemberView,
+  type UpdateMemberResult,
+  type InvitationView,
+  type CreateInvitationResult,
+  type RevokeInvitationResult,
+  type MyInvitationView,
+} from './app/organizations';

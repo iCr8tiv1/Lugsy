@@ -105,14 +105,15 @@ const userScopeFor = (tx: Tx): UserScope => ({
     return r ? { id: r.id, email: r.email, displayName: r.display_name } : null;
   },
   async organizations(): Promise<MembershipSummary[]> {
-    const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[] }>(
-      `select o.id, o.name, o.kind, m.role_keys
+    const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[]; plan_key: string; time_zone: string; currency: string }>(
+      `select o.id, o.name, o.kind, m.role_keys, p.key as plan_key, o.time_zone, o.currency
          from core.memberships m
          join core.organizations o on o.id = m.org_id
+         join core.plans p on p.id = o.plan_id
         where m.user_id = (select core.current_user_id()) and m.status = 'active' and o.status = 'active'
         order by o.name, o.id`,
     );
-    return rows.map((r) => ({ orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys }));
+    return rows.map((r) => ({ orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys, planKey: r.plan_key, timeZone: r.time_zone, currency: r.currency }));
   },
 });
 

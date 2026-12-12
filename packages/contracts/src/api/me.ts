@@ -7,7 +7,11 @@ export const MyOrganization = z.object({
   kind: z.string(),
   /** Role keys the user holds in this organization, e.g. owner, dispatcher, technician. */
   roles: z.array(z.string()),
+  planKey: z.string(),
+  timeZone: z.string(),
+  currency: z.string(),
 });
+export type MyOrganization = z.infer<typeof MyOrganization>;
 
 export const Me = z.object({
   user: z.object({ id: z.uuid(), email: z.string().nullable(), displayName: z.string() }),
