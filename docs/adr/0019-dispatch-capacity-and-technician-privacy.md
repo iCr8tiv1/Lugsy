@@ -15,6 +15,15 @@ browse every customer. Both must be closed before the fleet grows and before par
   active job** of the same technician. The check runs under a per-technician lock, so two simultaneous
   assignments cannot both pass. The job takes the shift's van. Rescheduling applies the same rule and can
   hand the job to another technician in the same step. A shift with jobs in it cannot be cancelled.
+- **The van must handle the wheels.** The job's wheel size comes from the vehicle's tire sizes (the
+  larger of front and rear); the shift's van states its largest wheel. Assignment, rescheduling and
+  changing a shift's van refuse what provably will not fit. Unknown sizes or unstated limits pass.
+- **Shifts can be edited** (times and van) as long as every job inside still fits in time and on the
+  van; the jobs move to the new van with the shift. Clock-in is accepted from two hours before a shift
+  until it ends. Shift lists cover at most 31 days.
+- **Dispatchers see who could take a job before trying.** `GET /v1/jobs/{id}/candidates` lists everyone
+  who does field work: available, or why not (no shift, van can't handle the wheels, busy with which job).
+  The board filters `assignedTo=none` for unassigned work.
 - **Dispatch owns this rule.** `@lugsy/dispatch` reads shifts itself and asks `@lugsy/jobs` for a
   technician's overlapping jobs; `@lugsy/jobs` knows nothing of shifts. Assign and reschedule go through
   dispatch. This keeps module dependencies one-way (dispatch → jobs → quote, booking → core), and it is
@@ -32,5 +41,6 @@ customer data their work needs, which partner technicians will require. Clients 
 from `/site` instead of the customer screens.
 
 ## Revisit when
-Routing and travel time arrive (a job must also fit the drive between stops), or partner companies
+Candidates checks one person at a time, which suits fleets up to roughly a hundred technicians; past that,
+compute it in one query. Routing and travel time arrive (a job must also fit the drive between stops), or partner companies
 perform jobs (their technicians' access goes through assignments, not membership).

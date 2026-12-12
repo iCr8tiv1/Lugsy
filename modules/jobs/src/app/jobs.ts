@@ -184,17 +184,19 @@ export async function listJobs(
 ): Promise<{ ok: true; items: Job[]; nextCursor: string | null } | { ok: false; reason: 'bad_cursor' }> {
   const after = decodeCursor(query.cursor);
   if (query.cursor && !after) return { ok: false, reason: 'bad_cursor' };
-  const assignee = query.assignedTo === 'me' ? principal.userId : (query.assignedTo ?? null);
+  const unassigned = query.assignedTo === 'none';
+  const assignee = query.assignedTo === 'me' ? principal.userId : unassigned ? null : (query.assignedTo ?? null);
   const { rows } = await tx.query<JobRow>(
     `select ${COLUMNS} from jobs.jobs
       where ($1::text is null or status = $1)
         and ($2::timestamptz is null or window_start >= $2)
         and ($3::timestamptz is null or window_start < $3)
         and ($4::uuid is null or assigned_user_id = $4)
+        and (not $8::boolean or assigned_user_id is null)
         and ($5::timestamptz is null or (window_start, id) > ($5::timestamptz, $6::uuid))
       order by window_start, id
       limit $7`,
-    [query.status ?? null, query.from ?? null, query.to ?? null, assignee, after?.[0] ?? null, after?.[1] ?? null, query.limit + 1],
+    [query.status ?? null, query.from ?? null, query.to ?? null, assignee, after?.[0] ?? null, after?.[1] ?? null, query.limit + 1, unassigned],
   );
   const page = await hydrate(tx, principal, rows.slice(0, query.limit));
   const last = page.at(-1);
@@ -304,6 +306,25 @@ export async function rescheduleJob(tx: Tx, principal: Principal, jobId: string,
 }
 
 // For dispatch ----------------------------------------------------------------
+
+/**
+ * Moves active jobs to another van (or none), keeping their technician: used when a shift's van changes.
+ * Each moved job records a job.assigned event with the same technician and the new van.
+ */
+export async function updateVanForJobs(tx: Tx, jobIds: readonly string[], vanId: string | null): Promise<number> {
+  if (jobIds.length === 0) return 0;
+  const { rows } = await tx.query<{ id: string; assigned_user_id: string; version: number }>(
+    `update jobs.jobs set assigned_van_id = $2
+      where id = any($1::uuid[]) and status = any($3::text[]) and assigned_user_id is not null
+        and assigned_van_id is distinct from $2
+      returning id, assigned_user_id, version`,
+    [jobIds, vanId, ACTIVE_STATUSES],
+  );
+  for (const r of rows) {
+    await emit(tx, 'job.assigned', { type: 'job', id: r.id }, { jobId: r.id, userId: r.assigned_user_id, previousUserId: r.assigned_user_id, vanId, version: r.version });
+  }
+  return rows.length;
+}
 
 /** A technician's active jobs whose windows overlap [start, end), other than `exceptJobId`. */
 export async function assignedJobsOverlapping(

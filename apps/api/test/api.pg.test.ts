@@ -234,12 +234,19 @@ describe('jobs through the API', () => {
     const again = await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window }, 'job-0000007');
     expect(await codeOf(again)).toBe('job.quote_already_booked');
 
-    // Assignment needs the technician on shift for the whole window.
+    // Assignment needs the technician on shift for the whole window; candidates say who can take it.
+    const before = await (await send('GET', `/v1/jobs/${job.id}/candidates`, 'owner', ids.fleet)).json() as { items: Array<{ userId: string; reason: string | null }> };
+    expect(before.items.find((c) => c.userId === ids.tech)?.reason).toBe('no_shift');
     const noShift = await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'job-0000008a');
     expect(await codeOf(noShift)).toBe('dispatch.no_shift');
     const shift = await send('POST', '/v1/shifts', 'owner', ids.fleet, { userId: ids.tech, start: hours(29), end: hours(37) }, 'job-0000008b');
     expect(shift.status).toBe(201);
+    const after = await (await send('GET', `/v1/jobs/${job.id}/candidates`, 'owner', ids.fleet)).json() as { items: Array<{ userId: string; available: boolean }> };
+    expect(after.items.find((c) => c.userId === ids.tech)?.available).toBe(true);
     expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/site`, 'tech', ids.fleet))).toBe('job.not_assignee');
+    const tooLong = await send('GET', `/v1/shifts?from=${encodeURIComponent(hours(0))}&to=${encodeURIComponent(hours(24 * 40))}`, 'owner', ids.fleet);
+    expect(tooLong.status).toBe(422);
+    expect(ProblemDetails.parse(await tooLong.json()).detail).toContain('31 days');
     const assigned = Job.parse(await (await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'job-0000008')).json());
     const site = JobSite.parse(await (await send('GET', `/v1/jobs/${job.id}/site`, 'tech', ids.fleet)).json());
     expect(site.customer.name).toBe('Job Through Api');

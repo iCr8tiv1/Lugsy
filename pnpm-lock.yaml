@@ -196,6 +196,9 @@ importers:
 
   modules/dispatch:
     dependencies:
+      '@lugsy/booking':
+        specifier: workspace:*
+        version: link:../booking
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -209,9 +212,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@lugsy/booking':
-        specifier: workspace:*
-        version: link:../booking
       '@lugsy/catalog':
         specifier: workspace:*
         version: link:../catalog

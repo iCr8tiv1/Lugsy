@@ -1,7 +1,21 @@
 import type { z } from 'zod';
-import type { AssignJobRequest, CreateShiftRequest, CreateVanRequest, ListShiftsQuery, RescheduleJobRequest, Shift, UpdateVanRequest, Van } from '@lugsy/contracts';
-import { emit, lockFor, memberCan, type Principal, type Tx } from '@lugsy/core';
-import { assignJob, assignedJobsOverlapping, getJob, rescheduleJob, type AssignResult, type RescheduleResult } from '@lugsy/jobs';
+import type {
+  AssignJobRequest,
+  Candidate,
+  CreateShiftRequest,
+  CreateVanRequest,
+  Job,
+  ListShiftsQuery,
+  RescheduleJobRequest,
+  Shift,
+  UpdateShiftRequest,
+  UpdateVanRequest,
+  Van,
+} from '@lugsy/contracts';
+import { getJobSite } from '@lugsy/booking';
+import { emit, lockFor, memberCan, membersWithPermission, type Principal, type Tx } from '@lugsy/core';
+import { assignJob, assignedJobsOverlapping, getJob, rescheduleJob, updateVanForJobs, type AssignResult, type RescheduleResult } from '@lugsy/jobs';
+import { largestRim, vanHandles } from '../domain/fit';
 
 /*
  * Dispatch: vans, shifts, and the rule that a technician works a job only inside one of their shifts
@@ -175,7 +189,7 @@ export async function cancelShift(tx: Tx, shiftId: string, version: number): Pro
 export type ClockResult =
   | { ok: true; shift: Shift }
   | ShiftCommon
-  | { ok: false; reason: 'not_your_shift' | 'cancelled' | 'already_clocked_in' | 'not_clocked_in' | 'already_clocked_out' };
+  | { ok: false; reason: 'not_your_shift' | 'cancelled' | 'already_clocked_in' | 'not_clocked_in' | 'already_clocked_out' | 'outside_shift_window' };
 
 /** Clock in or out of a shift: the technician's own, or anyone's for someone who manages dispatch. */
 export async function clock(tx: Tx, principal: Principal, shiftId: string, version: number, action: 'in' | 'out'): Promise<ClockResult> {
@@ -187,6 +201,14 @@ export async function clock(tx: Tx, principal: Principal, shiftId: string, versi
   if (action === 'in' && s.clock_in_at) return { ok: false, reason: 'already_clocked_in' };
   if (action === 'out' && !s.clock_in_at) return { ok: false, reason: 'not_clocked_in' };
   if (action === 'out' && s.clock_out_at) return { ok: false, reason: 'already_clocked_out' };
+  if (action === 'in') {
+    // Clock in from two hours before the shift until it ends, not days ahead or after the fact.
+    const w = await tx.query<{ ok: boolean }>("select now() >= $1::timestamptz - interval '2 hours' and now() <= $2::timestamptz as ok", [
+      s.planned_start,
+      s.planned_end,
+    ]);
+    if (!w.rows[0]?.ok) return { ok: false, reason: 'outside_shift_window' };
+  }
   const column = action === 'in' ? 'clock_in_at' : 'clock_out_at';
   const { rows } = await tx.query<ShiftRow>(`update dispatch.shifts set ${column} = now() where id = $1 returning ${SHIFT_COLUMNS}`, [shiftId]);
   const shift = toShift(rows[0] as ShiftRow);
@@ -199,27 +221,45 @@ export async function clock(tx: Tx, principal: Principal, shiftId: string, versi
 export type Availability =
   | { ok: true; shiftId: string; vanId: string | null }
   | { ok: false; reason: 'no_shift' }
-  | { ok: false; reason: 'busy'; jobIds: string[] };
+  | { ok: false; reason: 'van_cannot_handle'; shiftId: string; vanId: string; maxRimIn: number; rimInches: number }
+  | { ok: false; reason: 'busy'; jobIds: string[]; shiftId: string; vanId: string | null };
 
 /**
  * Can this technician take a job in this window? One non-cancelled shift must cover the whole window,
- * and none of their other active jobs may overlap it. Call with the technician's lock held.
+ * that shift's van must handle the job's wheel size (when both are known), and none of their other
+ * active jobs may overlap it. Call with the technician's lock held when you are about to assign.
  */
-export async function availability(tx: Tx, userId: string, window: { start: string; end: string }, exceptJobId: string | null): Promise<Availability> {
-  const { rows } = await tx.query<{ id: string; van_id: string | null }>(
-    `select id, van_id from dispatch.shifts
-      where user_id = $1 and cancelled_at is null and planned_start <= $2::timestamptz and planned_end >= $3::timestamptz
-      order by planned_start limit 1`,
+export async function availability(
+  tx: Tx,
+  userId: string,
+  window: { start: string; end: string },
+  exceptJobId: string | null,
+  rimInches: number | null = null,
+): Promise<Availability> {
+  const { rows } = await tx.query<{ id: string; van_id: string | null; capabilities: { maxRimIn?: number } | null }>(
+    `select s.id, s.van_id, v.capabilities from dispatch.shifts s
+       left join dispatch.vans v on v.id = s.van_id
+      where s.user_id = $1 and s.cancelled_at is null and s.planned_start <= $2::timestamptz and s.planned_end >= $3::timestamptz
+      order by s.planned_start limit 1`,
     [userId, window.start, window.end],
   );
   const shift = rows[0];
   if (!shift) return { ok: false, reason: 'no_shift' };
+  if (shift.van_id && !vanHandles(shift.capabilities, rimInches)) {
+    return { ok: false, reason: 'van_cannot_handle', shiftId: shift.id, vanId: shift.van_id, maxRimIn: shift.capabilities?.maxRimIn ?? 0, rimInches: rimInches ?? 0 };
+  }
   const busy = await assignedJobsOverlapping(tx, userId, window, exceptJobId);
-  if (busy.length > 0) return { ok: false, reason: 'busy', jobIds: busy.map((j) => j.id) };
+  if (busy.length > 0) return { ok: false, reason: 'busy', jobIds: busy.map((j) => j.id), shiftId: shift.id, vanId: shift.van_id };
   return { ok: true, shiftId: shift.id, vanId: shift.van_id };
 }
 
-type CapacityRefusal = { ok: false; reason: 'no_shift' } | { ok: false; reason: 'busy'; jobIds: string[] };
+/** The largest wheel on the job's vehicle, from its recorded tire sizes. */
+async function jobRim(tx: Tx, job: Pick<Job, 'customerId' | 'vehicleId' | 'locationId'>): Promise<number | null> {
+  const site = await getJobSite(tx, { customerId: job.customerId, vehicleId: job.vehicleId, locationId: job.locationId });
+  return largestRim(site?.vehicle?.frontTireSize, site?.vehicle?.rearTireSize);
+}
+
+type CapacityRefusal = Exclude<Availability, { ok: true }>;
 
 /** Assigns a technician only if they are on shift for the whole window and free. */
 export async function assignTechnician(
@@ -233,7 +273,7 @@ export async function assignTechnician(
   if (job.version !== body.version) return { ok: false, reason: 'version_conflict', currentVersion: job.version };
   if (!(await memberCan(tx, body.userId, 'jobs.work'))) return { ok: false, reason: 'assignee_not_eligible' };
   await lockFor(tx, 'technician', body.userId);
-  const fit = await availability(tx, body.userId, job.window, jobId);
+  const fit = await availability(tx, body.userId, job.window, jobId, await jobRim(tx, job));
   if (!fit.ok) return fit;
   return assignJob(tx, principal, jobId, body, { vanId: fit.vanId });
 }
@@ -258,11 +298,111 @@ export async function rescheduleWithCapacity(
   if (technician) {
     if (body.assignTo && !(await memberCan(tx, body.assignTo, 'jobs.work'))) return { ok: false, reason: 'assignee_not_eligible' };
     await lockFor(tx, 'technician', technician);
-    const fit = await availability(tx, technician, body.window, jobId);
+    const fit = await availability(tx, technician, body.window, jobId, await jobRim(tx, job));
     if (!fit.ok) return fit;
     vanId = fit.vanId;
   }
   const moved = await rescheduleJob(tx, principal, jobId, { version: body.version, window: body.window });
   if (!moved.ok || !technician || !ASSIGNABLE.has(moved.job.status)) return moved;
   return assignJob(tx, principal, jobId, { version: moved.job.version, userId: technician }, { vanId });
+}
+
+// Shift edits ---------------------------------------------------------
+
+export type UpdateShiftResult =
+  | { ok: true; shift: Shift }
+  | ShiftCommon
+  | { ok: false; reason: 'cancelled' | 'invalid_window' | 'van_not_available' | 'overlapping_shift' | 'van_busy' }
+  | { ok: false; reason: 'jobs_outside'; jobIds: string[] }
+  | { ok: false; reason: 'van_cannot_handle'; jobIds: string[] };
+
+const SIXTEEN_HOURS = 16 * 3_600_000;
+
+/**
+ * Moves, extends, shortens or re-vans a shift. Every job assigned inside it must still fit in the new
+ * times and on the new van; those jobs move to the new van with it.
+ */
+export async function updateShift(tx: Tx, principal: Principal, shiftId: string, patch: z.output<typeof UpdateShiftRequest>): Promise<UpdateShiftResult> {
+  const s = await lockShift(tx, shiftId);
+  if (!s) return { ok: false, reason: 'not_found' };
+  if (s.version !== patch.version) return { ok: false, reason: 'version_conflict', currentVersion: s.version };
+  if (s.cancelled_at) return { ok: false, reason: 'cancelled' };
+  const start = patch.start ?? s.planned_start.toISOString();
+  const end = patch.end ?? s.planned_end.toISOString();
+  const length = Date.parse(end) - Date.parse(start);
+  if (!(length > 0 && length <= SIXTEEN_HOURS)) return { ok: false, reason: 'invalid_window' };
+  const vanId = 'vanId' in patch ? (patch.vanId ?? null) : s.van_id;
+  const vanChanged = vanId !== s.van_id;
+  let capabilities: { maxRimIn?: number } | null = null;
+  if (vanChanged && vanId) {
+    const van = await tx.query<{ status: string; capabilities: { maxRimIn?: number } }>('select status, capabilities from dispatch.vans where id = $1', [vanId]);
+    if (van.rows[0]?.status !== 'active') return { ok: false, reason: 'van_not_available' };
+    capabilities = van.rows[0].capabilities;
+  }
+
+  await lockFor(tx, 'technician', s.user_id);
+  const inside = await assignedJobsOverlapping(tx, s.user_id, { start: s.planned_start.toISOString(), end: s.planned_end.toISOString() });
+  const outside = inside.filter((j) => Date.parse(j.start) < Date.parse(start) || Date.parse(j.end) > Date.parse(end));
+  if (outside.length > 0) return { ok: false, reason: 'jobs_outside', jobIds: outside.map((j) => j.id) };
+  if (vanChanged && vanId) {
+    const unfit: string[] = [];
+    for (const j of inside) {
+      const job = await getJob(tx, principal, j.id);
+      if (job && !vanHandles(capabilities, await jobRim(tx, job))) unfit.push(j.id);
+    }
+    if (unfit.length > 0) return { ok: false, reason: 'van_cannot_handle', jobIds: unfit };
+  }
+
+  let row: ShiftRow;
+  try {
+    const { rows } = await tx.query<ShiftRow>(
+      `update dispatch.shifts set planned_start = $2, planned_end = $3, van_id = $4 where id = $1 returning ${SHIFT_COLUMNS}`,
+      [shiftId, start, end, vanId],
+    );
+    row = rows[0] as ShiftRow;
+  } catch (e) {
+    const err = e as { code?: string; constraint?: string };
+    if (err.code === '23P01' && err.constraint === 'no_overlapping_shifts_per_technician') return { ok: false, reason: 'overlapping_shift' };
+    if (err.code === '23P01' && err.constraint === 'no_double_booked_vans') return { ok: false, reason: 'van_busy' };
+    throw e;
+  }
+  if (vanChanged) await updateVanForJobs(tx, inside.map((j) => j.id), vanId);
+  const shift = toShift(row);
+  await emit(tx, 'shift.updated', { type: 'shift', id: shift.id }, {
+    shiftId: shift.id,
+    userId: shift.userId,
+    vanId: shift.vanId,
+    start: shift.start,
+    end: shift.end,
+    version: shift.version,
+  });
+  return { ok: true, shift };
+}
+
+// Candidates ----------------------------------------------------------
+
+/**
+ * Everyone who does field work, whether they could take this job now, and why not: no shift covering
+ * the window, their van cannot handle the wheel, or another job overlaps. Available people first.
+ */
+export async function candidatesFor(tx: Tx, principal: Principal, jobId: string): Promise<Candidate[] | null> {
+  const job = await getJob(tx, principal, jobId);
+  if (!job) return null;
+  const rim = await jobRim(tx, job);
+  const people = await membersWithPermission(tx, 'jobs.work');
+  const out: Candidate[] = [];
+  for (const person of people) {
+    const a = await availability(tx, person.userId, job.window, job.id, rim);
+    out.push({
+      userId: person.userId,
+      name: person.name,
+      available: a.ok,
+      reason: a.ok ? null : a.reason,
+      shiftId: a.ok || a.reason !== 'no_shift' ? a.shiftId : null,
+      vanId: a.ok || a.reason !== 'no_shift' ? a.vanId : null,
+      busyWith: !a.ok && a.reason === 'busy' ? a.jobIds : [],
+      current: job.assignedUserId === person.userId,
+    });
+  }
+  return out.sort((x, y) => Number(y.available) - Number(x.available) || x.name.localeCompare(y.name));
 }

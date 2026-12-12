@@ -64,12 +64,40 @@ export const CreateShiftRequest = z
   .refine((s) => Date.parse(s.end) > Date.parse(s.start), 'A shift must end after it starts')
   .refine((s) => Date.parse(s.end) - Date.parse(s.start) <= 16 * 3_600_000, 'A shift can be at most 16 hours');
 
-export const ListShiftsQuery = z.object({
-  from: timestamp,
-  to: timestamp,
-  /** A user id, or "me". People without dispatch.view always see only their own shifts. */
-  userId: z.union([id, z.literal('me')]).optional(),
+export const ListShiftsQuery = z
+  .object({
+    from: timestamp,
+    to: timestamp,
+    /** A user id, or "me". People without dispatch.view always see only their own shifts. */
+    userId: z.union([id, z.literal('me')]).optional(),
+  })
+  .refine((q) => Date.parse(q.to) > Date.parse(q.from), { message: '"to" must be after "from"', path: ['to'] })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= 31 * 86_400_000, { message: 'A range can be at most 31 days', path: ['to'] });
+
+export const UpdateShiftRequest = z
+  .object({
+    version,
+    start: timestamp.optional(),
+    end: timestamp.optional(),
+    /** Change the van, or null for none. Jobs in the shift move to the new van. */
+    vanId: id.nullable().optional(),
+  })
+  .refine((b) => b.start !== undefined || b.end !== undefined || 'vanId' in b, 'Change at least one field');
+
+/** Who could take a job, and why each other person cannot. */
+export const Candidate = z.object({
+  userId: id,
+  name: z.string(),
+  available: z.boolean(),
+  reason: z.enum(['no_shift', 'busy', 'van_cannot_handle']).nullable(),
+  shiftId: id.nullable(),
+  vanId: id.nullable(),
+  /** Jobs that overlap this one, when the reason is busy. */
+  busyWith: z.array(id),
+  /** Already assigned to this job. */
+  current: z.boolean(),
 });
+export type Candidate = z.infer<typeof Candidate>;
 export const ShiftList = z.object({ items: z.array(Shift) });
 export const VersionRequest = z.object({ version });
 
@@ -142,6 +170,19 @@ export const createShift = defineEndpoint({
   response: { status: 201, body: Shift },
 });
 
+export const updateShift = defineEndpoint({
+  operationId: 'updateShift',
+  method: 'PATCH',
+  path: '/v1/shifts/{shiftId}',
+  summary: 'Move, extend, shorten or change the van of a shift. Its jobs must still fit; they move to the new van.',
+  tags: ['dispatch'],
+  permission: 'dispatch.manage',
+  feature: null,
+  sideEffects: true,
+  request: { params: ShiftParams, body: UpdateShiftRequest },
+  response: { status: 200, body: Shift },
+});
+
 export const cancelShift = defineEndpoint({
   operationId: 'cancelShift',
   method: 'POST',
@@ -159,7 +200,7 @@ export const clockIn = defineEndpoint({
   operationId: 'clockIn',
   method: 'POST',
   path: '/v1/shifts/{shiftId}/clock-in',
-  summary: 'Start your shift',
+  summary: 'Start your shift: from 2 hours before it begins until it ends',
   tags: ['dispatch'],
   permission: 'jobs.work',
   feature: null,

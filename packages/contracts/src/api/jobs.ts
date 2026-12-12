@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CurrencyCode } from '../money';
 import { JobStatus } from '../events';
 import { defineEndpoint } from './endpoint';
+import { Candidate } from './dispatch';
 
 const id = z.uuid();
 const MAX_WINDOW_HOURS = 12;
@@ -106,8 +107,8 @@ export const ListJobsQuery = z.object({
   from: z.iso.datetime().optional(),
   /** Jobs whose window starts before this time. */
   to: z.iso.datetime().optional(),
-  /** A user id, or "me" for the caller's own jobs. */
-  assignedTo: z.union([id, z.literal('me')]).optional(),
+  /** A user id, "me" for the caller's own jobs, or "none" for jobs nobody is assigned to yet. */
+  assignedTo: z.union([id, z.literal('me'), z.literal('none')]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().max(200).optional(),
 });
@@ -192,6 +193,19 @@ export const getJobSite = defineEndpoint({
   sideEffects: false,
   request: { params: JobParams },
   response: { status: 200, body: JobSite },
+});
+
+export const getJobCandidates = defineEndpoint({
+  operationId: 'getJobCandidates',
+  method: 'GET',
+  path: '/v1/jobs/{jobId}/candidates',
+  summary: 'Everyone who does field work, whether they could take this job, and why not',
+  tags: ['jobs', 'dispatch'],
+  permission: 'jobs.assign',
+  feature: null,
+  sideEffects: false,
+  request: { params: JobParams },
+  response: { status: 200, body: z.object({ items: z.array(Candidate) }) },
 });
 
 export const rescheduleJob = defineEndpoint({

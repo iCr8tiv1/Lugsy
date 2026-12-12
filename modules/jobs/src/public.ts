@@ -9,6 +9,7 @@ export {
   assignJob,
   rescheduleJob,
   assignedJobsOverlapping,
+  updateVanForJobs,
   getJobSite,
   ACTIVE_STATUSES,
   type JobSiteResult,

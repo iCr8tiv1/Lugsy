@@ -12,7 +12,7 @@ import { createPgTenancy, type Principal, type Tx } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { createJob, getJob, getJobSite, transitionJob } from '@lugsy/jobs';
 import { createQuote, decideQuote } from '@lugsy/quote';
-import { assignTechnician, cancelShift, clock, createShift, createVan, listShifts, rescheduleWithCapacity, updateVan } from '../src/public';
+import { assignTechnician, cancelShift, candidatesFor, clock, createShift, createVan, listShifts, rescheduleWithCapacity, updateShift, updateVan } from '../src/public';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
@@ -128,7 +128,7 @@ describe('capacity-checked assignment', () => {
     expect(ev?.payload).toMatchObject({ userId: u.tech1, vanId: van1 });
 
     const clash = await bookedJob({ start: at(10), end: at(12) });
-    expect(await as('dispatch', (tx, p) => assignTechnician(tx, p, clash.job.id, { version: clash.job.version, userId: u.tech1 }))).toEqual({ ok: false, reason: 'busy', jobIds: [first.job.id] });
+    expect(await as('dispatch', (tx, p) => assignTechnician(tx, p, clash.job.id, { version: clash.job.version, userId: u.tech1 }))).toMatchObject({ ok: false, reason: 'busy', jobIds: [first.job.id], vanId: van1 });
     const nextSlot = await bookedJob({ start: at(11), end: at(13) });
     expect((await as('dispatch', (tx, p) => assignTechnician(tx, p, nextSlot.job.id, { version: nextSlot.job.version, userId: u.tech1 }))).ok).toBe(true);
     expect(await as('dispatch', (tx, p) => assignTechnician(tx, p, clash.job.id, { version: clash.job.version, userId: u.books }))).toEqual({ ok: false, reason: 'assignee_not_eligible' });
@@ -178,8 +178,12 @@ describe('capacity-checked assignment', () => {
 });
 
 describe('clocking in and out', () => {
-  it('lets technicians clock their own shift in and out, once each', async () => {
-    const s = ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech3, start: at(60), end: at(68) })));
+  it('lets technicians clock their own shift in and out, once each, and not days ahead', async () => {
+    const future = ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech3, start: at(60), end: at(68) })));
+    expect(await as('tech3', (tx, p) => clock(tx, p, future.shift.id, 1, 'in'))).toEqual({ ok: false, reason: 'outside_shift_window' });
+
+    const now = Date.now();
+    const s = ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech3, start: new Date(now - 3_600_000).toISOString(), end: new Date(now + 7 * 3_600_000).toISOString() })));
     expect(await as('tech1', (tx, p) => clock(tx, p, s.shift.id, 1, 'in'))).toEqual({ ok: false, reason: 'not_your_shift' });
     expect(await as('tech3', (tx, p) => clock(tx, p, s.shift.id, 1, 'out'))).toEqual({ ok: false, reason: 'not_clocked_in' });
     const inn = ok(await as('tech3', (tx, p) => clock(tx, p, s.shift.id, 1, 'in')));
@@ -187,6 +191,56 @@ describe('clocking in and out', () => {
     expect(await as('tech3', (tx, p) => clock(tx, p, s.shift.id, inn.shift.version, 'in'))).toEqual({ ok: false, reason: 'already_clocked_in' });
     const out = ok(await as('tech3', (tx, p) => clock(tx, p, s.shift.id, inn.shift.version, 'out')));
     expect(out.shift.clockOutAt).not.toBeNull();
+  });
+});
+
+describe('wheel size and shift edits', () => {
+  it('refuses a van that cannot handle the wheels, and accepts once the shift has a van that can', async () => {
+    const small = await as('boss', (tx) => createVan(tx, { name: 'Small Van', capabilities: { maxRimIn: 17 } }));
+    const shift = ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech2, vanId: small.id, start: at(110), end: at(118) })));
+    const { job } = await bookedJob({ start: at(112), end: at(113) }); // the vehicle runs 235/60R18
+    expect(await as('dispatch', (tx, p) => assignTechnician(tx, p, job.id, { version: job.version, userId: u.tech2 }))).toEqual({
+      ok: false, reason: 'van_cannot_handle', shiftId: shift.shift.id, vanId: small.id, maxRimIn: 17, rimInches: 18,
+    });
+
+    const bigger = ok(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: 1, vanId: van1 })));
+    expect(bigger.shift.vanId).toBe(van1);
+    const a = ok(await as('dispatch', (tx, p) => assignTechnician(tx, p, job.id, { version: job.version, userId: u.tech2 })));
+    expect((await owner.query('select assigned_van_id from jobs.jobs where id = $1', [job.id])).rows[0]?.assigned_van_id).toBe(van1);
+
+    // Back to the small van would strand the job; to no van moves the job with it.
+    expect(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: bigger.shift.version, vanId: small.id }))).toEqual({ ok: false, reason: 'van_cannot_handle', jobIds: [job.id] });
+    const noVan = ok(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: bigger.shift.version, vanId: null })));
+    expect((await owner.query('select assigned_van_id from jobs.jobs where id = $1', [job.id])).rows[0]?.assigned_van_id).toBeNull();
+    const moved = (await owner.query("select payload from core.event_log where aggregate_id = $1 and event_type = 'job.assigned' order by id", [job.id])).rows.map((r) => r.payload);
+    expect(moved.at(-1)).toMatchObject({ userId: u.tech2, previousUserId: u.tech2, vanId: null });
+    expect(a.job.assignedUserId).toBe(u.tech2);
+
+    // Times: extending is fine; shortening past a job is refused; overlapping another shift is refused.
+    const longer = ok(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: noVan.shift.version, end: at(120) })));
+    expect(longer.shift.end).toBe(at(120));
+    expect(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: longer.shift.version, start: at(112.5) }))).toEqual({ ok: false, reason: 'jobs_outside', jobIds: [job.id] });
+    ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech2, start: at(121), end: at(125) })));
+    expect(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: longer.shift.version, end: at(122) }))).toEqual({ ok: false, reason: 'overlapping_shift' });
+    expect(await as('dispatch', (tx, p) => updateShift(tx, p, shift.shift.id, { version: longer.shift.version, end: at(140) }))).toEqual({ ok: false, reason: 'invalid_window' });
+  });
+
+  it('lists who could take a job, and why the others cannot', async () => {
+    const small = await as('boss', (tx) => createVan(tx, { name: 'Compact Van', capabilities: { maxRimIn: 16 } }));
+    ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech1, start: at(130), end: at(138) })));
+    ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech2, start: at(130), end: at(138) })));
+    ok(await as('dispatch', (tx) => createShift(tx, { userId: u.tech3, vanId: small.id, start: at(130), end: at(138) })));
+    const other = await bookedJob({ start: at(131), end: at(132) });
+    ok(await as('dispatch', (tx, p) => assignTechnician(tx, p, other.job.id, { version: other.job.version, userId: u.tech2 })));
+    const { job } = await bookedJob({ start: at(131.5), end: at(132.5) });
+
+    const list = await as('dispatch', (tx, p) => candidatesFor(tx, p, job.id));
+    const byUser = new Map((list ?? []).map((c) => [c.userId, c]));
+    expect(list?.[0]).toMatchObject({ userId: u.tech1, available: true, reason: null, current: false });
+    expect(byUser.get(u.tech2)).toMatchObject({ available: false, reason: 'busy', busyWith: [other.job.id] });
+    expect(byUser.get(u.tech3)).toMatchObject({ available: false, reason: 'van_cannot_handle', vanId: small.id });
+    expect(byUser.has(u.books)).toBe(false); // bookkeepers do no field work
+    expect(await as('dispatch', (tx, p) => candidatesFor(tx, p, randomUUID()))).toBeNull();
   });
 });
 

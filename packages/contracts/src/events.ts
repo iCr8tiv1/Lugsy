@@ -119,6 +119,15 @@ export const JobRescheduledV1 = z.object({ jobId: uuid, windowStart: z.string().
 export const VanChangedV1 = z.object({ vanId: uuid, status: z.enum(['active', 'maintenance', 'retired']), version: z.number().int().positive() });
 /** shift.created, version 1: when and who, no location */
 export const ShiftCreatedV1 = z.object({ shiftId: uuid, userId: uuid, vanId: uuid.nullable(), start: z.string().datetime(), end: z.string().datetime() });
+/** shift.updated, version 1 */
+export const ShiftUpdatedV1 = z.object({
+  shiftId: uuid,
+  userId: uuid,
+  vanId: uuid.nullable(),
+  start: z.string().datetime(),
+  end: z.string().datetime(),
+  version: z.number().int().positive(),
+});
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
@@ -145,6 +154,7 @@ export const EVENTS = {
   'van.created': { version: 1, payload: VanChangedV1 },
   'van.updated': { version: 1, payload: VanChangedV1 },
   'shift.created': { version: 1, payload: ShiftCreatedV1 },
+  'shift.updated': { version: 1, payload: ShiftUpdatedV1 },
   'shift.cancelled': { version: 1, payload: ShiftChangedV1 },
   'shift.clocked_in': { version: 1, payload: ShiftChangedV1 },
   'shift.clocked_out': { version: 1, payload: ShiftChangedV1 },

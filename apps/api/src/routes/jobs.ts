@@ -1,14 +1,20 @@
 import { endpoints } from '@lugsy/contracts';
-import { assignTechnician, rescheduleWithCapacity } from '@lugsy/dispatch';
+import { assignTechnician, candidatesFor, rescheduleWithCapacity, type Availability } from '@lugsy/dispatch';
 import { createJob, getJob, getJobSite, listJobs, transitionJob } from '@lugsy/jobs';
 import { ApiError } from '../errors';
 import type { createRouter } from '../router';
 
 const jobNotFound = () => new ApiError(404, 'job.not_found', 'Job not found');
-const capacity = (r: { reason: 'no_shift' } | { reason: 'busy'; jobIds: string[] }) =>
-  r.reason === 'no_shift'
-    ? new ApiError(409, 'dispatch.no_shift', 'That technician has no shift covering this window', 'Schedule a shift first, or pick someone who is on.')
-    : new ApiError(409, 'dispatch.technician_busy', 'That technician already has a job in this window', undefined, r.jobIds.map((id) => ({ type: 'job', id })));
+function capacity(r: Exclude<Availability, { ok: true }>): ApiError {
+  switch (r.reason) {
+    case 'no_shift':
+      return new ApiError(409, 'dispatch.no_shift', 'That technician has no shift covering this window', 'Schedule a shift first, or pick someone who is on (see candidates).');
+    case 'van_cannot_handle':
+      return new ApiError(409, 'dispatch.van_cannot_handle', 'The van on that shift cannot handle this job’s wheels', `The job needs ${r.rimInches}-inch wheels; the van handles up to ${r.maxRimIn}.`, [{ type: 'van', id: r.vanId }]);
+    case 'busy':
+      return new ApiError(409, 'dispatch.technician_busy', 'That technician already has a job in this window', undefined, r.jobIds.map((id) => ({ type: 'job', id })));
+  }
+}
 const conflict = (current: number) =>
   new ApiError(409, 'job.version_conflict', 'Someone else changed this job', `Current version is ${current}. Reload and try again.`);
 
@@ -81,6 +87,13 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
     throw new ApiError(403, 'job.not_active', 'This job is no longer active', 'Its customer details are no longer shown to the technician.');
   });
 
+  route(endpoints.getJobCandidates, async ({ params }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const items = await candidatesFor(tx, principal, params.jobId);
+    if (!items) throw jobNotFound();
+    return { items };
+  });
+
   route(endpoints.assignJob, async ({ params, body }, ctx) => {
     const { tx, principal } = ctx.org();
     const r = await assignTechnician(tx, principal, params.jobId, body);
@@ -88,6 +101,7 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
     switch (r.reason) {
       case 'no_shift':
       case 'busy':
+      case 'van_cannot_handle':
         throw capacity(r);
       case 'not_found':
         throw jobNotFound();
@@ -107,6 +121,7 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
     switch (r.reason) {
       case 'no_shift':
       case 'busy':
+      case 'van_cannot_handle':
         throw capacity(r);
       case 'not_assignable':
         throw new ApiError(409, 'job.not_assignable', `A ${r.status} job cannot be assigned`);

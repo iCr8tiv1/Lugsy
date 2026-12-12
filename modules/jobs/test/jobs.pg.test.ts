@@ -245,6 +245,8 @@ describe('the board', () => {
     expect(mine.ok && mine.items.map((j) => j.id)).toEqual([target.id]);
     const assignedOnly = await as('dispatch', (tx, p) => listJobs(tx, p, { ...range, status: 'assigned', limit: 10 }));
     expect(assignedOnly.ok && assignedOnly.items.map((j) => j.id)).toEqual([target.id]);
+    const unassigned = await as('dispatch', (tx, p) => listJobs(tx, p, { ...range, assignedTo: 'none', limit: 10 }));
+    expect(unassigned.ok && unassigned.items.map((j) => j.id)).toEqual([made[0]?.id, made[2]?.id]);
   });
 
   it('keeps jobs inside their organization', async () => {

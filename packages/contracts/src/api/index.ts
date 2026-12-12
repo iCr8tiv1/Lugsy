@@ -15,8 +15,8 @@ import {
 } from './customers';
 import { createDraftRuleSet, listRuleSets, previewRuleSet, publishRuleSet, updateDraftRuleSet } from './service-studio';
 import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quotes';
-import { assignJob, createJob, getJob, getJobSite, listJobs, rescheduleJob, transitionJob } from './jobs';
-import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateVan } from './dispatch';
+import { assignJob, createJob, getJob, getJobCandidates, getJobSite, listJobs, rescheduleJob, transitionJob } from './jobs';
+import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateShift, updateVan } from './dispatch';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
@@ -25,9 +25,11 @@ export const endpoints = {
   clockOut,
   createShift,
   createVan,
+  getJobCandidates,
   getJobSite,
   listShifts,
   listVans,
+  updateShift,
   updateVan,
   assignJob,
   createJob,

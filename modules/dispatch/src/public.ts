@@ -9,6 +9,8 @@ export {
   listShifts,
   createShift,
   cancelShift,
+  updateShift,
+  candidatesFor,
   clock,
   availability,
   assignTechnician,
@@ -16,6 +18,8 @@ export {
   type VanUpdateResult,
   type CreateShiftResult,
   type CancelShiftResult,
+  type UpdateShiftResult,
   type ClockResult,
   type Availability,
 } from './app/dispatch';
+export { rimInches, largestRim, vanHandles } from './domain/fit';

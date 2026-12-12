@@ -1,5 +1,5 @@
 import { endpoints } from '@lugsy/contracts';
-import { cancelShift, clock, createShift, createVan, listShifts, listVans, updateVan, type ClockResult } from '@lugsy/dispatch';
+import { cancelShift, clock, createShift, createVan, listShifts, listVans, updateShift, updateVan, type ClockResult } from '@lugsy/dispatch';
 import { ApiError } from '../errors';
 import type { createRouter } from '../router';
 
@@ -16,6 +16,8 @@ function clocked(r: ClockResult) {
       throw conflict('shift', r.currentVersion);
     case 'not_your_shift':
       throw new ApiError(403, 'shift.not_yours', 'You can only clock your own shift');
+    case 'outside_shift_window':
+      throw new ApiError(409, 'shift.outside_window', 'Too early or too late to clock in', 'Clock in from 2 hours before the shift starts until it ends.');
     default:
       throw new ApiError(409, `shift.${r.reason}`, r.reason.replace(/_/g, ' '));
   }
@@ -52,6 +54,32 @@ export function dispatchRoutes(route: ReturnType<typeof createRouter>): void {
         throw new ApiError(409, 'shift.overlaps', 'This technician already has a shift in that time');
       case 'van_busy':
         throw new ApiError(409, 'van.busy', 'That van is already booked for part of that time');
+    }
+  });
+
+  route(endpoints.updateShift, async ({ params, body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await updateShift(tx, principal, params.shiftId, body);
+    if (r.ok) return r.shift;
+    switch (r.reason) {
+      case 'not_found':
+        throw shiftNotFound();
+      case 'version_conflict':
+        throw conflict('shift', r.currentVersion);
+      case 'cancelled':
+        throw new ApiError(409, 'shift.cancelled', 'This shift is cancelled');
+      case 'invalid_window':
+        throw new ApiError(422, 'shift.invalid_window', 'A shift must end after it starts and last at most 16 hours');
+      case 'van_not_available':
+        throw new ApiError(409, 'van.not_available', 'That van is not in service');
+      case 'overlapping_shift':
+        throw new ApiError(409, 'shift.overlaps', 'This technician already has a shift in that time');
+      case 'van_busy':
+        throw new ApiError(409, 'van.busy', 'That van is already booked for part of that time');
+      case 'jobs_outside':
+        throw new ApiError(409, 'shift.jobs_outside', 'Some jobs would fall outside the shift', 'Reschedule or reassign them first.', r.jobIds.map((id) => ({ type: 'job', id })));
+      case 'van_cannot_handle':
+        throw new ApiError(409, 'dispatch.van_cannot_handle', 'That van cannot handle some jobs in this shift', undefined, r.jobIds.map((id) => ({ type: 'job', id })));
     }
   });
 
