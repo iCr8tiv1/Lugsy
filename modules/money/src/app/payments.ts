@@ -4,6 +4,7 @@ import { emit, lockFor, type Principal, type Tx } from '@lugsy/core';
 import { jobPaymentFacts, markPaid } from '@lugsy/jobs';
 import { isPermanentProviderError, type PaymentGateway, type ProviderEvent } from '../domain/gateway';
 import { balances, captureEntries, refundEntries, type Entry } from '../domain/ledger';
+import { applyCardEvent, savedCardForJob } from './card-setups';
 
 /*
  * Payments and refunds. Every money movement posts a balanced ledger transaction (the database checks
@@ -15,12 +16,13 @@ import { balances, captureEntries, refundEntries, type Entry } from '../domain/l
 type PaymentRow = {
   id: string; job_id: string; status: Payment['status']; provider: string; provider_ref: string; amount_cents: string;
   refunded_cents: string; currency: string; account_ref: string | null; failure_code: string | null; version: number; created_at: Date;
+  card_setup_id: string | null;
 };
 type RefundRow = {
   id: string; payment_id: string; amount_cents: string; currency: string; reason: Payment['refunds'][number]['reason'];
   status: Payment['refunds'][number]['status']; provider_ref: string | null; failure_code: string | null; created_at: Date;
 };
-const PAYMENT_COLUMNS = 'id, job_id, status, provider, provider_ref, amount_cents, refunded_cents, currency, account_ref, failure_code, version, created_at';
+const PAYMENT_COLUMNS = 'id, job_id, status, provider, provider_ref, amount_cents, refunded_cents, currency, account_ref, failure_code, card_setup_id, version, created_at';
 const REFUND_COLUMNS = 'id, payment_id, amount_cents, currency, reason, status, provider_ref, failure_code, created_at';
 const LIVE = ['pending', 'authorized', 'captured', 'partially_refunded'];
 
@@ -115,16 +117,30 @@ export async function createPayment(tx: Tx, gateway: PaymentGateway, jobId: stri
   const existing = live.rows[0];
   if (existing && existing.status !== 'pending') return { ok: false, reason: 'already_paid' };
 
-  const paymentId = existing?.id ?? (await tx.query<{ id: string }>('select core.uuid_v7() as id')).rows[0]?.id ?? '';
+  if (existing) {
+    // A payment already started: hand back the same provider payment, however long ago it began.
+    const clientSecret = await gateway.paymentSecret(existing.provider_ref, existing.account_ref ?? account.accountRef);
+    const [payment] = await view(tx, [existing]);
+    if (!payment) throw new Error('payment view failed');
+    return { ok: true, payment, clientSecret };
+  }
+
+  const paymentId = (await tx.query<{ id: string }>('select core.uuid_v7() as id')).rows[0]?.id ?? '';
   const orgId = (await tx.query<{ id: string }>('select (select core.current_org_id())::text as id')).rows[0]?.id ?? '';
-  const created = await gateway.createPayment({ paymentId, orgId, jobId, amountCents: facts.totalCents, currency: facts.currency, accountRef: account.accountRef });
+  // A card saved at booking is charged without the customer present. If it is declined, the same
+  // provider payment stays open and the customer pays on site with another card.
+  const saved = await savedCardForJob(tx, jobId, account.accountRef);
+  const created = await gateway.createPayment({
+    paymentId, orgId, jobId, amountCents: facts.totalCents, currency: facts.currency, accountRef: account.accountRef,
+    ...(saved ? { savedCard: { customerRef: saved.customerRef, paymentMethodRef: saved.paymentMethodRef } } : {}),
+  });
 
   if (!existing) {
     try {
       await tx.query(
-        `insert into money.payments (id, org_id, job_id, provider, provider_ref, status, amount_cents, currency, account_ref)
-         values ($1, (select core.current_org_id()), $2, $3, $4, 'pending', $5, $6, $7)`,
-        [paymentId, jobId, gateway.key, created.providerRef, facts.totalCents, facts.currency, account.accountRef],
+        `insert into money.payments (id, org_id, job_id, provider, provider_ref, status, amount_cents, currency, account_ref, card_setup_id, failure_code)
+         values ($1, (select core.current_org_id()), $2, $3, $4, 'pending', $5, $6, $7, $8, $9)`,
+        [paymentId, jobId, gateway.key, created.providerRef, facts.totalCents, facts.currency, account.accountRef, saved?.id ?? null, created.declineCode ?? null],
       );
     } catch (e) {
       // Another device started a payment for this job at the same moment; the database allowed one.
@@ -152,6 +168,7 @@ export type ApplyResult =
   | 'ignored'
   | 'unknown_payment'
   | 'unknown_refund'
+  | 'unknown_card_setup'
   | 'amount_mismatch'
   | 'account_mismatch'
   | 'out_of_order';
@@ -159,7 +176,7 @@ export type ApplyResult =
 /** Results a person should look at: the webhook logs them loudly. */
 export const NEEDS_ATTENTION: readonly ApplyResult[] = ['amount_mismatch', 'account_mismatch', 'out_of_order'];
 /** Results that mean "not yet": the webhook rolls back and asks the provider to deliver again later. */
-export const RETRY_LATER: readonly ApplyResult[] = ['unknown_payment', 'unknown_refund'];
+export const RETRY_LATER: readonly ApplyResult[] = ['unknown_payment', 'unknown_refund', 'unknown_card_setup'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An event from a different connected account than the payment was made on is never acted on. */
@@ -197,6 +214,12 @@ export async function applyProviderEvent(tx: Tx, provider: string, event: Provid
   switch (event.kind) {
     case 'ignored':
       return 'ignored';
+
+    case 'card_saved':
+    case 'card_setup_failed': {
+      const r = await applyCardEvent(tx, provider, event);
+      return r.result;
+    }
 
     case 'payment_succeeded': {
       const p = (await tx.query<PaymentRow>(`select ${PAYMENT_COLUMNS} from money.payments where provider = $1 and provider_ref = $2 for update`, [provider, event.providerRef])).rows[0];

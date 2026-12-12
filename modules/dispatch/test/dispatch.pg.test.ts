@@ -12,7 +12,24 @@ import { createPgTenancy, type Principal, type Tx } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { createJob, getJob, getJobSite, transitionJob } from '@lugsy/jobs';
 import { createQuote, decideQuote } from '@lugsy/quote';
-import { assignTechnician, cancelShift, candidatesFor, clock, createShift, createVan, listShifts, rescheduleWithCapacity, updateShift, updateVan } from '../src/public';
+import {
+  assignTechnician,
+  bookableWindows,
+  cancelShift,
+  candidatesFor,
+  clock,
+  createShift,
+  createVan,
+  holdWindow,
+  listShifts,
+  localDay,
+  releaseHold,
+  rescheduleWithCapacity,
+  takeHoldForJob,
+  updateShift,
+  updateVan,
+  windowGrid,
+} from '../src/public';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
@@ -274,5 +291,61 @@ describe('technicians see only their own customers', () => {
     expect(site).toMatchObject({ customer: { name: 'Erased customer', phone: null, erased: true }, location: null });
     expect(site.vehicle?.plate).toBeNull();
     expect((await as('dispatch', (tx, p) => getJob(tx, p, job.id)))?.status).toBe('booked');
+  });
+});
+
+describe('online booking holds', () => {
+  const holdOrg = randomUUID();
+  const tech = randomUUID();
+  const zone = 'America/New_York';
+  const settings = { windowMinutes: 120, jobsPerWindow: 1, leadMinutes: 60, horizonDays: 40, holdMinutes: 15, timeZone: zone };
+  const sys = <T>(fn: (tx: Tx) => Promise<T>) => tenancy.forSystem({ orgId: holdOrg, correlationId: randomUUID() }, fn);
+  let windows: Array<{ start: string; end: string }> = [];
+  let day = '';
+
+  beforeAll(async () => {
+    await seedFixture(owner, {
+      users: [{ id: tech, displayName: 'Hold Tech' }],
+      organizations: [{ id: holdOrg, name: 'Hold Co', kind: 'fleet_operator', planKey: 'fleet' }],
+      memberships: [{ orgId: holdOrg, userId: tech, roleKeys: ['technician'] }],
+    });
+    day = localDay(Date.now() + 25 * 86_400_000, zone);
+    windows = windowGrid(day, 1, 120, zone).slice(4, 6).map((w) => ({ start: new Date(w.start).toISOString(), end: new Date(w.end).toISOString() }));
+    ok(await sys((tx) => createShift(tx, { userId: tech, start: windows[0]?.start ?? '', end: windows[1]?.end ?? '' })));
+  });
+
+  it('lets exactly one of two customers take the last place in a window', async () => {
+    const [a, b] = await Promise.all([sys((tx) => holdWindow(tx, settings, windows[0] as never, null)), sys((tx) => holdWindow(tx, settings, windows[0] as never, null))]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    expect([a, b].find((r) => !r.ok)).toEqual({ ok: false, reason: 'window_full' });
+    expect(await sys((tx) => bookableWindows(tx, settings, { firstDay: day, days: 1, rim: null }))).toEqual([windows[1]]);
+  });
+
+  it('gives a released hold back, refuses windows not on the grid or too far ahead, and counts only vans that fit', async () => {
+    const held = await sys((tx) => holdWindow(tx, settings, windows[1] as never, null));
+    if (!held.ok) throw new Error('expected a hold');
+    expect(await sys((tx) => bookableWindows(tx, settings, { firstDay: day, days: 1, rim: null }))).toEqual([]);
+    await sys((tx) => releaseHold(tx, held.holdId));
+    expect(await sys((tx) => bookableWindows(tx, settings, { firstDay: day, days: 1, rim: null }))).toEqual([windows[1]]);
+    const shifted = { start: new Date(Date.parse(windows[1]?.start ?? '') + 1_800_000).toISOString(), end: new Date(Date.parse(windows[1]?.end ?? '') + 1_800_000).toISOString() };
+    expect(await sys((tx) => holdWindow(tx, settings, shifted, null))).toEqual({ ok: false, reason: 'not_offered' });
+    expect(await sys((tx) => holdWindow(tx, { ...settings, horizonDays: 7 }, windows[1] as never, null))).toEqual({ ok: false, reason: 'not_offered' });
+    const van = await sys((tx) => createVan(tx, { name: 'Small Van', capabilities: { maxRimIn: 18 } }));
+    await owner.query('update dispatch.shifts set van_id = $1 where user_id = $2', [van.id, tech]);
+    expect(await sys((tx) => bookableWindows(tx, settings, { firstDay: day, days: 1, rim: 20 }))).toEqual([]);
+    expect(await sys((tx) => bookableWindows(tx, settings, { firstDay: day, days: 1, rim: 17 }))).toEqual([windows[1]]);
+  });
+
+  it('turns a live hold into a job’s place, and an expired one only if the window still has room', async () => {
+    const held = await sys((tx) => holdWindow(tx, settings, windows[1] as never, null));
+    if (!held.ok) throw new Error('expected a hold');
+    await owner.query("update dispatch.holds set created_at = now() - interval '1 hour', expires_at = now() - interval '1 minute' where id = $1", [held.holdId]);
+    const rival = await sys((tx) => holdWindow(tx, settings, windows[1] as never, null));
+    expect(rival.ok).toBe(true);
+    expect(await sys((tx) => takeHoldForJob(tx, settings, held.holdId))).toEqual({ ok: false, reason: 'window_full' });
+    if (rival.ok) {
+      expect(await sys((tx) => takeHoldForJob(tx, settings, rival.holdId))).toEqual({ ok: true });
+      expect(await sys((tx) => takeHoldForJob(tx, settings, rival.holdId))).toEqual({ ok: false, reason: 'already_taken' });
+    }
   });
 });

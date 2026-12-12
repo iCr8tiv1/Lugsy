@@ -4,6 +4,7 @@ import { loadConfig } from './config';
 import { createMonitor } from './monitor';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { buildConsumers } from './consumers';
+import { sweepAbandonedBookings } from './retention';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
 import { purged } from './telemetry';
@@ -49,6 +50,7 @@ const retention = runLoop(
     const r = await db.purge(config.DELIVERY_RECORD_DAYS);
     purged.add(r.idempotencyKeys, { table: 'core.idempotency_keys' });
     purged.add(r.deliveries, { table: 'core.event_deliveries' });
+    purged.add(await sweepAbandonedBookings(db), { table: 'booking.online_bookings' });
     return { busy: false };
   },
   config.RETENTION_INTERVAL_MINUTES * 60_000,

@@ -26,6 +26,8 @@ function fakeDb(events: EventEnvelope[]) {
   const noSql: Tx = { query: () => Promise.reject(new Error('no sql')) };
   const db: WorkerDb = {
     ready: () => Promise.resolve(),
+    sweep: (fn) => fn(noSql),
+    inOrg: (_orgId, _correlationId, fn) => fn(noSql),
     async claim(limit) {
       const due = [...outbox.values()].filter((o) => o.due).slice(0, limit);
       return due.map((o): ClaimedEvent => {

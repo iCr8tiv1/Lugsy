@@ -51,6 +51,13 @@ export interface WorkerDb {
   deadLetter(eventId: string, failed: readonly string[], error: string): Promise<void>;
   /** Deletes idempotency keys older than 24 hours and delivery records older than `deliveryDays`. */
   purge(deliveryDays: number): Promise<PurgeResult>;
+  /**
+   * Cross-company housekeeping as lugsy_system: sees only what a module's migration granted that role
+   * (typically which organizations have work due). Do the work itself with inOrg.
+   */
+  sweep<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Scheduled work for one organization: row-level security applies, and events record actor 'system'. */
+  inOrg<T>(orgId: string, correlationId: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
 }
 
 export function createPgWorkerDb(pool: PgPool, options: { allowPrivilegedLogin?: boolean } = {}): WorkerDb {
@@ -92,6 +99,9 @@ export function createPgWorkerDb(pool: PgPool, options: { allowPrivilegedLogin?:
       client.release(broken);
     }
   }
+  const asTx = (client: PgClient): Tx => ({
+    query: async <R extends Record<string, unknown>>(text: string, values?: readonly unknown[]) => ({ rows: (await client.query(text, values)).rows as R[] }),
+  });
   const asSystem = <T>(fn: (client: PgClient) => Promise<T>) =>
     inTx(async (client) => {
       await client.query('set local role lugsy_system');
@@ -213,6 +223,17 @@ export function createPgWorkerDb(pool: PgPool, options: { allowPrivilegedLogin?:
            on conflict (event_id) do nothing`,
           [eventId, failed, error.slice(0, 2000)],
         );
+      }),
+
+    sweep: (fn) => asSystem((client) => fn(asTx(client))),
+
+    inOrg: (orgId, correlationId, fn) =>
+      inTx(async (client) => {
+        if (!isUuid(orgId)) throw new Error('inOrg needs an organization id');
+        await client.query('set local role lugsy_app');
+        const ctx = requestContextSql({ orgId, userId: null, correlationId });
+        await client.query(ctx.text, ctx.values);
+        return fn(asTx(client));
       }),
 
     purge: (deliveryDays) =>

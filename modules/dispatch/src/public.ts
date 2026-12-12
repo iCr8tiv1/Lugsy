@@ -23,3 +23,13 @@ export {
   type Availability,
 } from './app/dispatch';
 export { rimInches, largestRim, vanHandles } from './domain/fit';
+export {
+  bookableWindows,
+  holdWindow,
+  releaseHold,
+  takeHoldForJob,
+  type WindowSettings,
+  type HoldResult,
+  type TakeHoldResult,
+} from './app/booking-capacity';
+export { localDay, nextDay, onGrid, windowGrid } from './domain/windows';

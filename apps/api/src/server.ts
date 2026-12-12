@@ -29,7 +29,7 @@ const app = createApp({
   tenancy,
   payments: paymentsProviderFrom(config),
   rateLimiter: createMemoryRateLimiter(),
-  limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE },
+  limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE, bookingsPerMinute: config.RATE_LIMIT_BOOKINGS_PER_MINUTE },
   trustProxy: config.TRUST_PROXY,
   now: () => Date.now(),
 });

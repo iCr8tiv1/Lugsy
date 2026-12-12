@@ -131,6 +131,19 @@ export const ShiftUpdatedV1 = z.object({
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
+/** tire.offer_created and tire.offer_updated, version 1 */
+export const TireOfferChangedV1 = z.object({ offerId: uuid, unitPriceCents: z.number().int(), active: z.boolean() });
+/** booking.page_updated, version 1 */
+export const BookingPageUpdatedV1 = z.object({ slug: z.string(), enabled: z.boolean() });
+/** booking.requested, version 1: a window is held while the customer saves a card. No contact details. */
+export const OnlineBookingRequestedV1 = z.object({ bookingId: uuid, windowStart: z.iso.datetime(), windowEnd: z.iso.datetime(), totalCents: z.number().int(), currency: CurrencyCode });
+/** booking.confirmed, version 1 */
+export const OnlineBookingConfirmedV1 = z.object({ bookingId: uuid, jobId: uuid, customerId: uuid });
+/** booking.failed, version 1: the card was saved too late, the window filled, or prices changed. */
+export const OnlineBookingFailedV1 = z.object({ bookingId: uuid, failureCode: z.string() });
+/** card.saved, version 1 */
+export const CardSavedV1 = z.object({ cardSetupId: uuid, bookingId: uuid });
+
 /** payment.created, version 1 */
 export const PaymentCreatedV1 = z.object({ paymentId: uuid, jobId: uuid, amountCents: z.number().int(), currency: CurrencyCode });
 /** payment.captured, version 1 */
@@ -166,6 +179,13 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'tire.offer_created': { version: 1, payload: TireOfferChangedV1 },
+  'tire.offer_updated': { version: 1, payload: TireOfferChangedV1 },
+  'booking.page_updated': { version: 1, payload: BookingPageUpdatedV1 },
+  'booking.requested': { version: 1, payload: OnlineBookingRequestedV1 },
+  'booking.confirmed': { version: 1, payload: OnlineBookingConfirmedV1 },
+  'booking.failed': { version: 1, payload: OnlineBookingFailedV1 },
+  'card.saved': { version: 1, payload: CardSavedV1 },
   'payment.created': { version: 1, payload: PaymentCreatedV1 },
   'payment.captured': { version: 1, payload: PaymentCapturedV1 },
   'payment.failed': { version: 1, payload: PaymentFailedV1 },

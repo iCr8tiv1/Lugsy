@@ -86,6 +86,14 @@ describe('postgres only', () => {
     expect((await owner.query('select actor_kind, actor_user_id from core.event_log where id = $1', [seen.ev])).rows[0]).toEqual({ actor_kind: 'system', actor_user_id: null });
   });
 
+  it('gives public work no organization and no user, so tenant rows stay hidden and events cannot be written', async () => {
+    const a = randomUUID();
+    await seed({ users: [], organizations: [{ id: a, name: 'Public A', kind: 'solo_operator', planKey: 'solo' }], memberships: [] });
+    const seen = await tenancy.forPublic({ correlationId: randomUUID() }, async (tx) => (await tx.query('select id from core.organizations')).rows.length);
+    expect(seen).toBe(0);
+    await expect(tenancy.forPublic({ correlationId: randomUUID() }, (tx) => emit(tx, 'van.created', { type: 'van', id: a }, { vanId: a, status: 'active', version: 1 }))).rejects.toThrow(/org_id is not set/);
+  });
+
   it('refuses to serve requests from a superuser login', async () => {
     const strict = createPgTenancy(owner);
     await expect(strict.ready()).rejects.toThrow(/superuser/);

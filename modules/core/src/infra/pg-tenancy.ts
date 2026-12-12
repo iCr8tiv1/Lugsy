@@ -164,6 +164,7 @@ export function createPgTenancy(pool: PgPool, options: PgTenancyOptions = {}): T
     ready: () => checkLogin(),
     forUser: (ctx, fn) => transaction(null, ctx.userId, ctx.correlationId, (tx) => fn(userScopeFor(tx))),
     forSystem: (ctx, fn) => transaction(ctx.orgId, null, ctx.correlationId, fn),
+    forPublic: (ctx, fn) => transaction(null, null, ctx.correlationId, fn),
     forOrg: (ctx, fn) =>
       transaction(ctx.orgId, ctx.userId, ctx.correlationId, async (tx) => {
         const scope: OrgScope = { tx, access: await loadAccess(tx, ctx.userId, ctx.orgId), idempotency: idempotencyFor(tx) };

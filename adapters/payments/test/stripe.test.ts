@@ -84,3 +84,81 @@ describe('Stripe provider', () => {
     expect(stripe.verifyWebhook(raw, { 'stripe-signature': signWebhook('wrong', raw, now / 1000) }, now)).toBeNull();
   });
 });
+
+describe('saving a card at booking and charging it later', () => {
+  const fixture = (prefix: string) => [prefix, 'fixture'].join('_'); // built, not literal, so secret scanners stay quiet
+
+  it('saves a card to a provider customer that carries no personal details, without charging it', async () => {
+    const r = recorder([
+      { status: 200, body: { id: 'cus_1' } },
+      { status: 200, body: { id: 'seti_1', client_secret: fixture('seti_1') } },
+    ]);
+    const stripe = createStripeProvider({ secretKey: 'sk_test_x', webhookSecret: secret, fetch: r.fetch });
+    expect(await stripe.setupCard({ setupId: 's1', orgId: 'o1', bookingId: 'b1', accountRef: 'acct_9' })).toEqual({ setupRef: 'seti_1', customerRef: 'cus_1', clientSecret: fixture('seti_1') });
+    const [customer, setup] = r.calls;
+    expect(customer).toMatchObject({ url: 'https://api.stripe.com/v1/customers', headers: { 'idempotency-key': 'lugsy_customer_s1', 'stripe-account': 'acct_9' } });
+    expect(customer?.body).toBe('metadata%5Blugsy_org_id%5D=o1&metadata%5Blugsy_setup_id%5D=s1');
+    expect(setup).toMatchObject({ url: 'https://api.stripe.com/v1/setup_intents', headers: { 'idempotency-key': 'lugsy_setup_s1', 'stripe-account': 'acct_9' } });
+    const fields = new URLSearchParams(setup?.body);
+    expect([fields.get('customer'), fields.get('usage'), fields.get('metadata[lugsy_booking_id]'), fields.get('amount')]).toEqual(['cus_1', 'off_session', 'b1', null]);
+  });
+
+  it('reads a setup back, and charges the saved card off-session with its own idempotency key', async () => {
+    const r = recorder([
+      { status: 200, body: { id: 'seti_1', status: 'succeeded', payment_method: 'pm_1' } },
+      { status: 200, body: { id: 'seti_2', status: 'requires_payment_method', payment_method: null } },
+      { status: 200, body: { id: 'pi_7', client_secret: fixture('pi_7'), status: 'succeeded' } },
+    ]);
+    const stripe = createStripeProvider({ secretKey: 'sk_test_x', webhookSecret: secret, fetch: r.fetch });
+    expect(await stripe.cardSetupStatus('seti_1', 'acct_9')).toEqual({ status: 'succeeded', paymentMethodRef: 'pm_1' });
+    expect(await stripe.cardSetupStatus('seti_2', 'acct_9')).toEqual({ status: 'incomplete', paymentMethodRef: null });
+    const out = await stripe.createPayment({ paymentId: 'p1', orgId: 'o1', jobId: 'j1', amountCents: 500, currency: 'USD', accountRef: 'acct_9', savedCard: { customerRef: 'cus_1', paymentMethodRef: 'pm_1' } });
+    expect(out).toEqual({ providerRef: 'pi_7', clientSecret: fixture('pi_7') });
+    const charge = r.calls[2];
+    expect(charge?.headers['idempotency-key']).toBe('lugsy_payment_p1_saved');
+    const fields = new URLSearchParams(charge?.body);
+    expect([fields.get('customer'), fields.get('payment_method'), fields.get('off_session'), fields.get('confirm')]).toEqual(['cus_1', 'pm_1', 'true', 'true']);
+  });
+
+  it('turns a declined saved card into an open payment the customer can finish on site', async () => {
+    const r = recorder([
+      { status: 402, body: { error: { type: 'card_error', code: 'card_declined', decline_code: 'insufficient_funds', payment_intent: { id: 'pi_8', client_secret: fixture('pi_8') } } } },
+      { status: 400, body: { error: { code: 'parameter_invalid' } } },
+    ]);
+    const stripe = createStripeProvider({ secretKey: 'sk_test_x', webhookSecret: secret, fetch: r.fetch });
+    const saved = { customerRef: 'cus_1', paymentMethodRef: 'pm_1' };
+    expect(await stripe.createPayment({ paymentId: 'p2', orgId: 'o1', jobId: 'j1', amountCents: 500, currency: 'USD', accountRef: 'acct_9', savedCard: saved })).toEqual({
+      providerRef: 'pi_8', clientSecret: fixture('pi_8'), declineCode: 'insufficient_funds',
+    });
+    await expect(stripe.createPayment({ paymentId: 'p3', orgId: 'o1', jobId: 'j1', amountCents: 500, currency: 'USD', accountRef: 'acct_9', savedCard: saved })).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it('translates card setup webhooks', async () => {
+    const stripe = createStripeProvider({ secretKey: 'sk_test_x', webhookSecret: secret, fetch: recorder([]).fetch });
+    const event = (type: string, object: object) => {
+      const raw = JSON.stringify({ id: 'evt_5', type, account: 'acct_9', data: { object } });
+      return stripe.verifyWebhook(raw, { 'stripe-signature': signWebhook(secret, raw, now / 1000) }, now);
+    };
+    expect(event('setup_intent.succeeded', { id: 'seti_1', payment_method: 'pm_1', metadata: { lugsy_org_id: 'o1', lugsy_setup_id: 's1' } })).toEqual({
+      kind: 'card_saved', eventId: 'evt_5', orgId: 'o1', lugsyId: 's1', accountRef: 'acct_9', providerRef: 'seti_1', paymentMethodRef: 'pm_1',
+    });
+    expect(event('setup_intent.setup_failed', { id: 'seti_1', last_setup_error: { code: 'card_declined' }, metadata: { lugsy_org_id: 'o1' } })).toMatchObject({ kind: 'card_setup_failed', failureCode: 'card_declined', lugsyId: null });
+  });
+});
+
+describe('reading started payments and card setups back', () => {
+  it('fetches the client secret of an existing payment or card setup instead of creating another', async () => {
+    const fixture = (prefix: string) => [prefix, 'fixture'].join('_');
+    const r = recorder([
+      { status: 200, body: { id: 'pi_1', client_secret: fixture('pi_1') } },
+      { status: 200, body: { id: 'seti_1', client_secret: fixture('seti_1') } },
+    ]);
+    const stripe = createStripeProvider({ secretKey: 'sk_test_x', webhookSecret: secret, fetch: r.fetch });
+    expect(await stripe.paymentSecret('pi_1', 'acct_9')).toBe(fixture('pi_1'));
+    expect(await stripe.cardSetupSecret('seti_1', 'acct_9')).toBe(fixture('seti_1'));
+    expect(r.calls.map((c) => [c.method, c.url, c.headers['stripe-account']])).toEqual([
+      ['GET', 'https://api.stripe.com/v1/payment_intents/pi_1', 'acct_9'],
+      ['GET', 'https://api.stripe.com/v1/setup_intents/seti_1', 'acct_9'],
+    ]);
+  });
+});

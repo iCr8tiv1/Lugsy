@@ -145,3 +145,27 @@ describe('payment webhook', () => {
     expect(await (await post(app, unknown.rawBody, unknown.headers)).json()).toEqual({ received: true, result: 'no_organization' });
   });
 });
+
+describe('online booking limits', () => {
+  it('limits how many bookings one address can start per minute, before touching the database', async () => {
+    const { app } = makeTestApp({ limits: { ipPerMinute: 1000, userPerMinute: 1000, bookingsPerMinute: 2 } });
+    const start = (i: number) =>
+      app.request('/v1/public/booking/some-shop/bookings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'idempotency-key': `limit-key-${i}0000`, 'x-forwarded-for': '203.0.113.9' },
+        body: JSON.stringify({
+          offerId: '0190a000-0000-7000-8000-00000000aaaa',
+          tireCount: 4,
+          vehicle: { make: 'Ford', model: 'Focus', tireSize: '205/55R16' },
+          location: { address: { line1: '1 Main St', city: 'Boston', region: 'MA', postalCode: '02110', country: 'US' }, lat: 42.35, lng: -71.05 },
+          window: { start: '2027-02-01T13:00:00.000Z', end: '2027-02-01T15:00:00.000Z' },
+          contact: { name: 'Lim Ited', phone: '+16175550100' },
+          quotedTotalCents: 50000,
+        }),
+      });
+    await start(1);
+    await start(2);
+    const third = await start(3);
+    expect([third.status, ProblemDetails.parse(await third.json()).code]).toEqual([429, 'booking.too_many']);
+  });
+});

@@ -63,6 +63,18 @@ function gateway() {
       if (refundMode === 'permanent_error') throw Object.assign(new Error('Charge already refunded'), { name: 'ProviderError', status: 400, code: 'charge_already_refunded' });
       return { providerRef: `re_${i.refundId}`, status: refundMode === 'failed' ? 'failed' : refundMode, ...(refundMode === 'failed' ? { failureCode: 'expired_or_canceled_card' } : {}) };
     },
+    async paymentSecret(providerRef) {
+      return `${providerRef}_secret`;
+    },
+    async setupCard(i) {
+      return { setupRef: `seti_${i.setupId}`, customerRef: `cus_${i.setupId}`, clientSecret: `seti_${i.setupId}_secret` };
+    },
+    async cardSetupSecret(ref) {
+      return `${ref}_secret`;
+    },
+    async cardSetupStatus() {
+      return { status: 'incomplete', paymentMethodRef: null };
+    },
     async accountStatus(ref) {
       return ref === 'acct_ok' ? { exists: true, chargesEnabled: true } : ref === 'acct_restricted' ? { exists: true, chargesEnabled: false } : { exists: false, chargesEnabled: false };
     },

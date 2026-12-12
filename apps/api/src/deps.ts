@@ -10,7 +10,8 @@ export interface ApiDeps {
   /** The card processor (Stripe in production, the test provider elsewhere). */
   payments: PaymentsProvider;
   rateLimiter: RateLimiter;
-  limits: { ipPerMinute: number; userPerMinute: number };
+  /** Requests per minute: per address (anonymous), per user, and online bookings started per address. */
+  limits: { ipPerMinute: number; userPerMinute: number; bookingsPerMinute?: number };
   /** Read the client address from X-Forwarded-For. Only behind a proxy that sets it. */
   trustProxy: boolean;
   now: () => number;

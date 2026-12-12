@@ -72,4 +72,9 @@ export interface Tenancy {
    * Callers must have established the organization from a verified source, never from user input.
    */
   forSystem<T>(ctx: { orgId: string; correlationId: string }, fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * A transaction with no user and no organization: row-level security shows nothing, so only
+   * functions built to answer anonymous questions (which organization owns this booking page) work.
+   */
+  forPublic<T>(ctx: { correlationId: string }, fn: (tx: Tx) => Promise<T>): Promise<T>;
 }
