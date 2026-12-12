@@ -13,8 +13,10 @@
     "boundaries": "depcruise apps modules engines packages --config .dependency-cruiser.cjs",
     "boundaries:selftest": "node tools/boundary-selftest.mjs",
     "db:test": "bash packages/db/scripts/test-db.sh",
-    "check": "pnpm typecheck && pnpm lint && pnpm boundaries && pnpm boundaries:selftest && pnpm test",
-    "db:migrate": "pnpm --filter @lugsy/db migrate"
+    "check": "pnpm typecheck && pnpm lint && pnpm boundaries && pnpm boundaries:selftest && pnpm contracts:check && pnpm test",
+    "db:migrate": "pnpm --filter @lugsy/db migrate",
+    "contracts:generate": "pnpm --filter @lugsy/contracts generate",
+    "contracts:check": "pnpm --filter @lugsy/contracts check"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
