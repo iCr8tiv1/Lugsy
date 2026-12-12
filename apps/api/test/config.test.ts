@@ -34,6 +34,11 @@ describe('API configuration', () => {
     ).toBe('abc');
   });
 
+  it('treats an empty CA as none and refuses one that is not a certificate', () => {
+    expect(loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, DATABASE_SSL_CA: '' }).DATABASE_SSL_CA).toBeUndefined();
+    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, DATABASE_SSL_CA: 'not a cert' })).toThrow(/must be a PEM certificate/);
+  });
+
   it('refuses the public test webhook secret on a deployment', () => {
     const rest: Record<string, string> = { ...staging };
     delete rest.TEST_PAYMENTS_WEBHOOK_SECRET;

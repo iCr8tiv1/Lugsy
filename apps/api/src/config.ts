@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { databaseTlsProblem, isDeployed } from '@lugsy/core';
+import { databaseTlsProblem, isDeployed, readCaSetting } from '@lugsy/core';
 
 const LOCAL_TEST_WEBHOOK_SECRET = 'whsec_local_development_only';
 
@@ -11,7 +11,17 @@ export const ApiConfig = z
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     /** PEM of the database server's CA; when set its certificate is checked. Literal \n escapes are fine. */
-    DATABASE_SSL_CA: z.string().optional(),
+    DATABASE_SSL_CA: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const ca = readCaSetting(v);
+        if (!ca.ok) {
+          ctx.addIssue({ code: 'custom', message: 'DATABASE_SSL_CA must be a PEM certificate (-----BEGIN CERTIFICATE-----...), or empty' });
+          return z.NEVER;
+        }
+        return ca.pem;
+      }),
     /** The build being run (a commit id); reported by /health so a deploy can be confirmed. */
     LUGSY_RELEASE: z.string().max(64).optional(),
     AUTH_ISSUER: z.url(),

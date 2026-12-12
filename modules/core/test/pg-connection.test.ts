@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions } from '../src/public';
+import { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting } from '../src/public';
 
 const PEM = '-----BEGIN CERTIFICATE-----\nMIIfixture\n-----END CERTIFICATE-----';
 const base = 'postgres://lugsy_api.ref:pw@pooler.example.com:5432/postgres';
@@ -32,6 +32,13 @@ describe('database TLS', () => {
     );
     expect(databaseTlsProblem('production', base, PEM)).toBeNull();
     expect(databaseTlsProblem('staging', 'postgres://u:pw@host:99999/db')).toMatch(/percent-encode/);
+  });
+
+  it('reads a CA setting: blank is none, a PEM is used, anything else is refused', () => {
+    expect(readCaSetting(undefined)).toEqual({ ok: true, pem: undefined });
+    expect(readCaSetting('  ')).toEqual({ ok: true, pem: undefined });
+    expect(readCaSetting(PEM)).toEqual({ ok: true, pem: PEM });
+    expect(readCaSetting('${{shared.DATABASE_SSL_CA}}')).toEqual({ ok: false });
   });
 
   it('accepts a CA pasted on one line with \\n escapes', () => {

@@ -78,6 +78,16 @@ export function pgPoolOptions(o: PgConnectionOptions): PgPoolOptions {
   return { ...base, connectionString: url.toString(), ssl: { ca, rejectUnauthorized: true } };
 }
 
+/**
+ * Reads a CA setting: blank means none; anything else must be a PEM certificate, so a typo or an
+ * unresolved placeholder fails at start-up instead of as a TLS error on the first query.
+ */
+export function readCaSetting(value: string | undefined): { ok: true; pem: string | undefined } | { ok: false } {
+  const pem = normalisePem(value);
+  if (pem === undefined) return { ok: true, pem: undefined };
+  return pem.includes('-----BEGIN CERTIFICATE-----') ? { ok: true, pem } : { ok: false };
+}
+
 /** Deployments other than local development and tests. */
 export function isDeployed(nodeEnv: string): boolean {
   return nodeEnv !== 'development' && nodeEnv !== 'test';

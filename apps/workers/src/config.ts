@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { databaseTlsProblem, isDeployed } from '@lugsy/core';
+import { databaseTlsProblem, isDeployed, readCaSetting } from '@lugsy/core';
 
 const LOCAL_TEST_WEBHOOK_SECRET = 'whsec_local_development_only';
 
@@ -10,7 +10,17 @@ export const WorkerConfig = z
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
     DB_POOL_MAX: z.coerce.number().int().min(2).max(50).default(5),
     /** PEM of the database server's CA; when set its certificate is checked. Literal \n escapes are fine. */
-    DATABASE_SSL_CA: z.string().optional(),
+    DATABASE_SSL_CA: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const ca = readCaSetting(v);
+        if (!ca.ok) {
+          ctx.addIssue({ code: 'custom', message: 'DATABASE_SSL_CA must be a PEM certificate (-----BEGIN CERTIFICATE-----...), or empty' });
+          return z.NEVER;
+        }
+        return ca.pem;
+      }),
     /** When set (hosts set PORT), serve /health on it: 200 while the relay is passing, 503 once it stalls. */
     PORT: z.coerce.number().int().min(1).max(65535).optional(),
     /** /health reports the workers stalled when the relay has not finished a pass for this long. */
