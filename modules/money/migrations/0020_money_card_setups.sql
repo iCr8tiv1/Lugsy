@@ -26,7 +26,7 @@ create unique index card_setups_one_per_job on money.card_setups (org_id, job_id
 select core.apply_tenant_rules('money.card_setups');
 grant select, insert, update on money.card_setups to lugsy_app;
 
--- A payment made by charging a saved card records which one, so a retry charges it the same way.
+-- A payment made by charging a saved card records which card it charged.
 alter table money.payments
   add column card_setup_id uuid,
   add constraint payments_card_setup_fk foreign key (org_id, card_setup_id) references money.card_setups(org_id, id);
