@@ -20,4 +20,5 @@ export type {
   UserProfile,
   MembershipSummary,
 } from './app/tenancy';
+export { emit } from './app/events';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';

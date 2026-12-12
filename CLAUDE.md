@@ -46,7 +46,7 @@ docs/adr/   one file per decision
 ```
 pnpm install
 pnpm check          # typecheck, lint, boundaries, boundary self-test, unit tests
-pnpm db:test        # fresh database, all migrations, SQL tests, core tenancy suite (needs DATABASE_URL with PostGIS)
+pnpm db:test        # fresh database, all migrations, SQL tests, every package's test:db suite (needs DATABASE_URL with PostGIS)
 pnpm contracts:generate   # after changing an endpoint; commit openapi.json
 ```
 
@@ -61,7 +61,7 @@ principal and the request's transaction; throw `ApiError` for expected failures.
 ## Definition of done (also in the PR template)
 
 - Tests for every acceptance criterion
-- Events for every state change, with schemas in contracts
+- Events for every state change, with schemas in contracts and no personal data in payloads (ADR 0014)
 - Permission and plan feature declared on every endpoint
 - New tables: `org_id`, tenant-safe FKs, RLS policy, tenancy test
 - Migrations: forward-only, expand → migrate → contract

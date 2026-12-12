@@ -1,4 +1,4 @@
-import { createMemoryTenancy } from '@lugsy/core/testing';
+import { createMemoryTenancy, type MemoryFixture } from '@lugsy/core/testing';
 import type { IdentityVerifier } from '@lugsy/identity';
 import { createApp } from '../src/app';
 import type { ApiDeps } from '../src/deps';
@@ -25,28 +25,31 @@ const identity: IdentityVerifier = {
   },
 };
 
+/** The test world. Unit tests run it in memory; database tests seed it into Postgres. */
+export const fixture: MemoryFixture = {
+  users: [
+    { id: ids.owner, email: 'ola@alpha.test', displayName: 'Ola Owner' },
+    { id: ids.tech, displayName: 'Tess Tech' },
+    { id: ids.stranger, displayName: 'Sam Stranger' },
+  ],
+  organizations: [
+    { id: ids.fleet, name: 'Alpha Mobile Tire', kind: 'fleet_operator', planKey: 'fleet' },
+    { id: ids.solo, name: 'Bravo Solo', kind: 'solo_operator', planKey: 'solo' },
+    { id: ids.partner, name: 'Charlie Partners', kind: 'partner_company', planKey: 'network_partner' },
+    { id: ids.suspended, name: 'Delta Closed', kind: 'solo_operator', planKey: 'solo', status: 'suspended' },
+  ],
+  memberships: [
+    { orgId: ids.fleet, userId: ids.owner, roleKeys: ['owner'] },
+    { orgId: ids.solo, userId: ids.owner, roleKeys: ['owner'] },
+    { orgId: ids.partner, userId: ids.owner, roleKeys: ['owner'] },
+    { orgId: ids.suspended, userId: ids.owner, roleKeys: ['owner'] },
+    { orgId: ids.fleet, userId: ids.tech, roleKeys: ['technician'] },
+  ],
+};
+
 export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
   const clock = { now: 1_800_000_000_000 };
-  const tenancy = createMemoryTenancy({
-    users: [
-      { id: ids.owner, email: 'ola@alpha.test', displayName: 'Ola Owner' },
-      { id: ids.tech, displayName: 'Tess Tech' },
-      { id: ids.stranger, displayName: 'Sam Stranger' },
-    ],
-    organizations: [
-      { id: ids.fleet, name: 'Alpha Mobile Tire', kind: 'fleet_operator', planKey: 'fleet' },
-      { id: ids.solo, name: 'Bravo Solo', kind: 'solo_operator', planKey: 'solo' },
-      { id: ids.partner, name: 'Charlie Partners', kind: 'partner_company', planKey: 'network_partner' },
-      { id: ids.suspended, name: 'Delta Closed', kind: 'solo_operator', planKey: 'solo', status: 'suspended' },
-    ],
-    memberships: [
-      { orgId: ids.fleet, userId: ids.owner, roleKeys: ['owner'] },
-      { orgId: ids.solo, userId: ids.owner, roleKeys: ['owner'] },
-      { orgId: ids.partner, userId: ids.owner, roleKeys: ['owner'] },
-      { orgId: ids.suspended, userId: ids.owner, roleKeys: ['owner'] },
-      { orgId: ids.fleet, userId: ids.tech, roleKeys: ['technician'] },
-    ],
-  });
+  const tenancy = createMemoryTenancy(fixture);
   const deps: ApiDeps = {
     identity,
     tenancy,
