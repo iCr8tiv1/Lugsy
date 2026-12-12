@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expireAbandonedBookings, orgsWithAbandonedBookings } from '@lugsy/booking';
+import { orgsWithUpcomingShifts, planTomorrowIfDue } from '@lugsy/dispatch';
 import { flagLateOrders, orgsWithLateOrders } from '@lugsy/supply';
 import type { WorkerDb } from '@lugsy/core';
 
@@ -24,4 +25,21 @@ export async function sweepLateOrders(db: WorkerDb): Promise<number> {
   let flagged = 0;
   for (const orgId of orgs) flagged += await db.inOrg(orgId, randomUUID(), (tx) => flagLateOrders(tx));
   return flagged;
+}
+
+/**
+ * Builds tomorrow's routes for every organization whose planning time has passed and that has no plan
+ * for tomorrow yet. One organization's failure does not stop the others. Returns how many plans were built.
+ */
+export async function sweepPlanning(db: WorkerDb, onError: (orgId: string, e: unknown) => void = () => undefined): Promise<number> {
+  const orgs = await db.sweep((tx) => orgsWithUpcomingShifts(tx));
+  let built = 0;
+  for (const orgId of orgs) {
+    try {
+      if (await db.inOrg(orgId, randomUUID(), (tx) => planTomorrowIfDue(tx))) built += 1;
+    } catch (e) {
+      onError(orgId, e);
+    }
+  }
+  return built;
 }

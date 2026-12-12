@@ -5,10 +5,10 @@ import { createMonitor } from './monitor';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { buildConsumers } from './consumers';
-import { sweepAbandonedBookings, sweepLateOrders } from './retention';
+import { sweepAbandonedBookings, sweepLateOrders, sweepPlanning } from './retention';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
-import { lateOrders, purged } from './telemetry';
+import { lateOrders, plansBuilt, purged } from './telemetry';
 
 const config = loadConfig(process.env);
 // Throws on a production start with the test provider or missing Stripe keys, before anything runs.
@@ -62,6 +62,7 @@ const deadlinesLoop = runLoop(
   'deadlines',
   async () => {
     lateOrders.add(await sweepLateOrders(db));
+    plansBuilt.add(await sweepPlanning(db, (orgId, e) => console.error(`[planning] org ${orgId}: ${e instanceof Error ? e.message : String(e)}`)));
     return { busy: false };
   },
   config.DEADLINE_CHECK_MINUTES * 60_000,

@@ -54,3 +54,12 @@ export async function resolveOpenException(tx: Tx, jobId: string, code: JobExcep
   const open = (await tx.query<Row>(`select ${COLUMNS} from jobs.exceptions where job_id = $1 and code = $2 and status = 'open'`, [jobId, code])).rows[0];
   if (open) await resolveException(tx, open.id, { version: open.version, outcome: 'resolved' }, null);
 }
+
+/** Codes of the open exceptions on each of these jobs. */
+export async function openExceptionCodes(tx: Tx, jobIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (jobIds.length === 0) return out;
+  const { rows } = await tx.query<{ job_id: string; code: string }>("select job_id, code from jobs.exceptions where status = 'open' and job_id = any($1::uuid[]) order by created_at, code", [jobIds]);
+  for (const r of rows) out.set(r.job_id, [...(out.get(r.job_id) ?? []), r.code]);
+  return out;
+}

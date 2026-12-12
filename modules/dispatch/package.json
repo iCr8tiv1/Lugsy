@@ -9,12 +9,13 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run test/dispatch.pg.test.ts"
+    "test:db": "vitest run --no-file-parallelism test/dispatch.pg.test.ts test/planning.pg.test.ts"
   },
   "dependencies": {
     "@lugsy/booking": "workspace:*",
     "@lugsy/contracts": "workspace:*",
     "@lugsy/core": "workspace:*",
+    "@lugsy/dispatch-engine": "workspace:*",
     "@lugsy/jobs": "workspace:*",
     "zod": "^4.6.7"
   },
