@@ -45,9 +45,15 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Install psql
         run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
-      - name: Fresh database, all migrations, all SQL tests
+      - name: Fresh database via the migration runner, then all SQL tests
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: bash packages/db/scripts/test-db.sh

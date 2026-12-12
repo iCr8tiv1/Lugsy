@@ -8,9 +8,17 @@
 -- Portable Postgres 16 + PostGIS + ltree. On Supabase, run as a migration.
 -- =====================================================================
 
-create extension if not exists pgcrypto;
-create extension if not exists postgis;
-create extension if not exists ltree;
+-- Extensions live in their own schema (Supabase convention; keeps public clean).
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create extension if not exists postgis with schema extensions;
+create extension if not exists ltree with schema extensions;
+set search_path = public, extensions;
+do $$ begin
+  execute format('alter database %I set search_path = "$user", public, extensions', current_database());
+exception when insufficient_privilege then
+  raise notice 'search_path is managed by the platform; leaving it as is';
+end $$;
 
 create schema if not exists core;
 create schema if not exists catalog;
@@ -31,7 +39,7 @@ create or replace function core.uuid_v7() returns uuid
 language plpgsql volatile as $$
 declare
   ms bigint := floor(extract(epoch from clock_timestamp()) * 1000);
-  b  bytea  := gen_random_bytes(16);
+  b  bytea  := extensions.gen_random_bytes(16);
 begin
   b := set_byte(b, 0, ((ms >> 40) & 255)::int);
   b := set_byte(b, 1, ((ms >> 32) & 255)::int);
@@ -987,6 +995,12 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'lugsy_app') then
     create role lugsy_app nologin;
   end if;
+end $$;
+alter role lugsy_app set search_path = "$user", public, extensions;
+do $$ begin
+  grant usage on schema extensions to lugsy_app;
+exception when insufficient_privilege then
+  raise notice 'extensions schema usage is granted by the platform';
 end $$;
 grant usage on schema core, catalog, booking, quote, jobs, dispatch, supply, money, intel to lugsy_app;
 grant select, insert, update, delete on all tables in schema catalog, booking, quote, jobs, dispatch, supply, intel to lugsy_app;

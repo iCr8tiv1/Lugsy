@@ -2,6 +2,14 @@
   "name": "@lugsy/db",
   "version": "0.0.0",
   "private": true,
-  "description": "Forward-only SQL migrations and database tests. Each module's tables live in its own schema.",
-  "scripts": { "test:db": "bash scripts/test-db.sh" }
+  "type": "module",
+  "description": "Forward-only migration runner and database tests. Each module's tables live in its own schema.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "migrate": "tsx src/cli.ts"
+  },
+  "dependencies": { "pg": "^8.13.1" },
+  "devDependencies": { "@types/pg": "^8.11.10", "tsx": "^4.19.2" }
 }

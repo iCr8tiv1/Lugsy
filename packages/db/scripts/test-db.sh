@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# Builds a fresh database from zero, applies every migration in order, then runs every SQL test.
-# Needs: psql, and DATABASE_URL pointing at a server with PostGIS (the database itself is recreated).
+# Builds a fresh database from zero with the migration runner, proves a second run is a no-op,
+# then runs every SQL test. Needs psql, pnpm, and DATABASE_URL pointing at a server with PostGIS.
 set -euo pipefail
 : "${DATABASE_URL:?Set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432/postgres}"
 DB_NAME="lugsy_test_$(date +%s)"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 ADMIN_URL="$DATABASE_URL"
 TEST_URL="${DATABASE_URL%/*}/${DB_NAME}"
 
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -q -c "create database ${DB_NAME}"
 trap 'psql "$ADMIN_URL" -q -c "drop database if exists ${DB_NAME} with (force)" >/dev/null' EXIT
 
-for f in "$ROOT"/migrations/*.sql; do
-  echo "migrate  $(basename "$f")"
-  psql "$TEST_URL" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
-done
+echo "-- first run"
+DATABASE_URL="$TEST_URL" pnpm --dir "$ROOT" --filter @lugsy/db -s migrate
+echo "-- second run (must change nothing)"
+second="$(DATABASE_URL="$TEST_URL" pnpm --dir "$ROOT" --filter @lugsy/db -s migrate 2>&1)"
+echo "$second"
+echo "$second" | grep -q "database is up to date" || { echo "second migrate run was not a no-op"; exit 1; }
 
 status=0
-for f in "$ROOT"/tests/*.sql; do
+for f in "$ROOT"/packages/db/tests/*.sql; do
   echo "test     $(basename "$f")"
   out="$(psql "$TEST_URL" -q -f "$f" 2>&1)" || true
   echo "$out" | grep -E "PASS|FAIL" | sed -E 's/^psql:[^ ]+ //; s/^NOTICE:  //' || true
