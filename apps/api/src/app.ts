@@ -6,6 +6,7 @@ import { previewRuleSet } from '@lugsy/catalog';
 import type { ApiDeps } from './deps';
 import { ApiError } from './errors';
 import { createRouter } from './router';
+import { customerRoutes } from './routes/customers';
 
 const problemResponse = (status: 404 | 413 | 500, code: string, title: string, instance: string) =>
   new Response(JSON.stringify(problem({ status, code, title, instance })), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -29,6 +30,8 @@ export function createApp(deps: ApiDeps): Hono {
   });
 
   route(endpoints.previewRuleSet, ({ body }) => previewRuleSet(body.ruleSet, body.samples));
+
+  customerRoutes(route);
 
   app.notFound((c) => problemResponse(404, 'api.not_found', 'Not found', c.req.path));
   app.onError((err, c) => {

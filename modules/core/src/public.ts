@@ -20,4 +20,6 @@ export type {
   UserProfile,
   MembershipSummary,
 } from './app/tenancy';
+export { emit, type ActorKind } from './app/events';
+export { redactStoredResponses } from './app/idempotency-redaction';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';

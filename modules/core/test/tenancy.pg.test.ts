@@ -7,7 +7,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PERMISSIONS } from '@lugsy/contracts';
 import { createPgTenancy, STANDARD_PLANS, STANDARD_ROLES } from '../src/public';
-import type { MemoryFixture } from '../src/testing';
+import { seedFixture, type MemoryFixture } from '../src/testing';
 import { tenancyContract } from './tenancy.contract';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
@@ -16,25 +16,7 @@ if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite th
 const owner = new pg.Pool({ connectionString: url, max: 6 });
 afterAll(() => owner.end());
 
-async function seed(f: MemoryFixture) {
-  await owner.query("insert into core.cells (key, region) values ('test-cell', 'test') on conflict do nothing");
-  for (const u of f.users) {
-    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3)', [u.id, u.email ?? null, u.displayName]);
-  }
-  for (const o of f.organizations) {
-    await owner.query(
-      `insert into core.organizations (id, kind, name, plan_id, cell_key, status)
-       values ($1, $2, $3, (select id from core.plans where key = $4), 'test-cell', $5)`,
-      [o.id, o.kind, o.name, o.planKey, o.status ?? 'active'],
-    );
-  }
-  for (const m of f.memberships) {
-    await owner.query('insert into core.memberships (org_id, user_id, role_keys, status) values ($1, $2, $3, $4)', [m.orgId, m.userId, m.roleKeys, m.status ?? 'active']);
-  }
-  for (const r of f.roles ?? []) {
-    await owner.query('insert into core.roles (org_id, key, name, permissions) values ($1, $2, $2, $3)', [r.orgId, r.key, r.permissions]);
-  }
-}
+const seed = (f: MemoryFixture) => seedFixture(owner, f);
 
 const tenancy = createPgTenancy(owner, { allowPrivilegedLogin: true });
 tenancyContract('postgres', async (fixture) => {
@@ -44,9 +26,12 @@ tenancyContract('postgres', async (fixture) => {
 
 describe('postgres only', () => {
   it('seeds exactly the standard roles and plans the code declares', async () => {
-    const roles = await owner.query("select key, name, permissions from core.roles where org_id is null order by key");
-    expect(roles.rows).toEqual(
-      [...STANDARD_ROLES].map((r) => ({ key: r.key, name: r.name, permissions: [...r.permissions] })).sort((a, b) => a.key.localeCompare(b.key)),
+    // Permissions compare as sets: later migrations append to a role's array.
+    const roles = await owner.query<{ key: string; name: string; permissions: string[] }>(
+      'select key, name, permissions from core.roles where org_id is null order by key',
+    );
+    expect(roles.rows.map((r) => ({ ...r, permissions: [...r.permissions].sort() }))).toEqual(
+      [...STANDARD_ROLES].map((r) => ({ key: r.key, name: r.name, permissions: [...r.permissions].sort() })).sort((a, b) => a.key.localeCompare(b.key)),
     );
     const plans = await owner.query('select key, name, entitlements from core.plans where key = any($1) order by key', [STANDARD_PLANS.map((p) => p.key)]);
     expect(plans.rows).toEqual([...STANDARD_PLANS].map((p) => ({ ...p })).sort((a, b) => a.key.localeCompare(b.key)));

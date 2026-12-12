@@ -39,9 +39,16 @@ interface Outcome {
 
 const PROBLEM = { 'content-type': 'application/problem+json' };
 
-const fail = (status: number, code: string, title: string, detail?: string, headers?: Record<string, string>): Outcome => ({
+const fail = (
+  status: number,
+  code: string,
+  title: string,
+  detail?: string,
+  headers?: Record<string, string>,
+  related?: Array<{ type: string; id: string }>,
+): Outcome => ({
   status,
-  body: { status, code, title, ...(detail === undefined ? {} : { detail }) },
+  body: { status, code, title, ...(detail === undefined ? {} : { detail }), ...(related === undefined ? {} : { related }) },
   headers: { ...PROBLEM, ...headers },
 });
 
@@ -199,7 +206,10 @@ export function createRouter(app: Hono, deps: ApiDeps) {
               return fail(422, 'request.idempotency_key_reused', 'Idempotency-Key reused', 'This key was already used for a different request.');
             }
             if (claim.kind === 'replay') {
-              return withRate({ status: claim.response.status, body: claim.response.body, headers: { 'Idempotent-Replayed': 'true' } });
+              // A stored response can be a problem, e.g. after the customer it described was erased.
+              const stored = claim.response;
+              const problemHeaders = stored.status >= 400 ? PROBLEM : {};
+              return withRate({ status: stored.status, body: stored.body, headers: { 'Idempotent-Replayed': 'true', ...problemHeaders } });
             }
           }
 
@@ -233,7 +243,11 @@ export function createRouter(app: Hono, deps: ApiDeps) {
 
         const isProblem = outcome.headers?.['content-type'] === PROBLEM['content-type'];
         const body = isProblem
-          ? problem({ ...(outcome.body as { status: number; code: string; title: string; detail?: string }), instance: c.req.path, correlationId })
+          ? problem({
+              ...(outcome.body as { status: number; code: string; title: string; detail?: string; related?: Array<{ type: string; id: string }> }),
+              instance: c.req.path,
+              correlationId,
+            })
           : outcome.body;
         return new Response(JSON.stringify(body), {
           status: outcome.status,
@@ -245,7 +259,7 @@ export function createRouter(app: Hono, deps: ApiDeps) {
 }
 
 function errorOutcome(e: unknown, operationId: string, correlationId: string): Outcome {
-  if (e instanceof ApiError) return fail(e.status, e.code, e.title, e.detail);
+  if (e instanceof ApiError) return fail(e.status, e.code, e.title, e.detail, undefined, e.related);
   if (e instanceof IdentityUnavailableError) return fail(503, 'auth.unavailable', 'Sign-in is temporarily unavailable', undefined, { 'Retry-After': '5' });
   if (e instanceof ResponseContractError) {
     console.error(`[${correlationId}] response for ${operationId} broke its contract: ${e.message}`);

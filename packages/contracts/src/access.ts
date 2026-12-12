@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   // Customers and quotes
   'customers.read',
   'customers.manage',
+  /** Irreversibly removes a customer's personal details on request. */
+  'customers.erase',
   'quotes.create',
   // Pricing (Service Studio)
   'pricing.preview',

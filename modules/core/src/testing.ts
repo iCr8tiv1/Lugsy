@@ -111,3 +111,37 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
     idempotencyKeyCount: (orgId) => [...committed.keys()].filter((k) => k.startsWith(`${orgId}\u0000`)).length,
   };
 }
+
+/** The slice of a pg.Pool the seeding helper needs. */
+export interface QueryablePool {
+  query(text: string, values?: readonly unknown[]): Promise<unknown>;
+}
+
+/**
+ * Writes a fixture into Postgres as the database owner (tests only), so database tests start from
+ * the same worlds the in-memory tenancy uses. Plans and standard roles come from the migrations.
+ */
+export async function seedFixture(owner: QueryablePool, f: MemoryFixture): Promise<void> {
+  await owner.query("insert into core.cells (key, region) values ('test-cell', 'test') on conflict do nothing");
+  for (const u of f.users) {
+    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3)', [u.id, u.email ?? null, u.displayName]);
+  }
+  for (const o of f.organizations) {
+    await owner.query(
+      `insert into core.organizations (id, kind, name, plan_id, cell_key, status)
+       values ($1, $2, $3, (select id from core.plans where key = $4), 'test-cell', $5)`,
+      [o.id, o.kind, o.name, o.planKey, o.status ?? 'active'],
+    );
+  }
+  for (const m of f.memberships) {
+    await owner.query('insert into core.memberships (org_id, user_id, role_keys, status) values ($1, $2, $3, $4)', [
+      m.orgId,
+      m.userId,
+      m.roleKeys,
+      m.status ?? 'active',
+    ]);
+  }
+  for (const r of f.roles ?? []) {
+    await owner.query('insert into core.roles (org_id, key, name, permissions) values ($1, $2, $2, $3)', [r.orgId, r.key, r.permissions]);
+  }
+}
