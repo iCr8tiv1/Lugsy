@@ -37,6 +37,17 @@ describe('postgres only', () => {
     expect(plans.rows).toEqual([...STANDARD_PLANS].map((p) => ({ ...p })).sort((a, b) => a.key.localeCompare(b.key)));
   });
 
+  it('makes ids that sort in the order they were made, even within one millisecond', async () => {
+    const { rows } = await owner.query<{ ids: string[] }>('select array_agg(core.uuid_v7() order by g) as ids from generate_series(1, 2000) g');
+    const ids = rows[0]?.ids ?? [];
+    expect(new Set(ids).size).toBe(2000);
+    expect([...ids].sort()).toEqual(ids);
+    for (const id of ids.slice(0, 5)) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // The first 48 bits are still the Unix time in milliseconds.
+    const ms = parseInt((ids[0] ?? '').replace(/-/g, '').slice(0, 12), 16);
+    expect(Math.abs(ms - Date.now())).toBeLessThan(60_000);
+  });
+
   it('uses only known permissions in the job lifecycle', async () => {
     const { rows } = await owner.query<{ permission: string }>('select distinct permission from jobs.transitions');
     for (const r of rows) expect(PERMISSIONS as readonly string[]).toContain(r.permission);

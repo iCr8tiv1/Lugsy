@@ -1,9 +1,20 @@
 import { endpoints } from '@lugsy/contracts';
-import { assignJob, createJob, getJob, listJobs, rescheduleJob, transitionJob } from '@lugsy/jobs';
+import { assignTechnician, candidatesFor, rescheduleWithCapacity, type Availability } from '@lugsy/dispatch';
+import { createJob, getJob, getJobSite, listJobs, transitionJob } from '@lugsy/jobs';
 import { ApiError } from '../errors';
 import type { createRouter } from '../router';
 
 const jobNotFound = () => new ApiError(404, 'job.not_found', 'Job not found');
+function capacity(r: Exclude<Availability, { ok: true }>): ApiError {
+  switch (r.reason) {
+    case 'no_shift':
+      return new ApiError(409, 'dispatch.no_shift', 'That technician has no shift covering this window', 'Schedule a shift first, or pick someone who is on (see candidates).');
+    case 'van_cannot_handle':
+      return new ApiError(409, 'dispatch.van_cannot_handle', 'The van on that shift cannot handle this job’s wheels', `The job needs ${r.rimInches}-inch wheels; the van handles up to ${r.maxRimIn}.`, [{ type: 'van', id: r.vanId }]);
+    case 'busy':
+      return new ApiError(409, 'dispatch.technician_busy', 'That technician already has a job in this window', undefined, r.jobIds.map((id) => ({ type: 'job', id })));
+  }
+}
 const conflict = (current: number) =>
   new ApiError(409, 'job.version_conflict', 'Someone else changed this job', `Current version is ${current}. Reload and try again.`);
 
@@ -67,11 +78,31 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
     }
   });
 
+  route(endpoints.getJobSite, async ({ params }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await getJobSite(tx, principal, params.jobId);
+    if (r.ok) return r.site;
+    if (r.reason === 'not_found') throw jobNotFound();
+    if (r.reason === 'not_assignee') throw new ApiError(403, 'job.not_assignee', 'Only the assigned technician can see this job’s customer');
+    throw new ApiError(403, 'job.not_active', 'This job is no longer active', 'Its customer details are no longer shown to the technician.');
+  });
+
+  route(endpoints.getJobCandidates, async ({ params }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const items = await candidatesFor(tx, principal, params.jobId);
+    if (!items) throw jobNotFound();
+    return { items };
+  });
+
   route(endpoints.assignJob, async ({ params, body }, ctx) => {
     const { tx, principal } = ctx.org();
-    const r = await assignJob(tx, principal, params.jobId, body);
+    const r = await assignTechnician(tx, principal, params.jobId, body);
     if (r.ok) return r.job;
     switch (r.reason) {
+      case 'no_shift':
+      case 'busy':
+      case 'van_cannot_handle':
+        throw capacity(r);
       case 'not_found':
         throw jobNotFound();
       case 'version_conflict':
@@ -85,9 +116,17 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
 
   route(endpoints.rescheduleJob, async ({ params, body }, ctx) => {
     const { tx, principal } = ctx.org();
-    const r = await rescheduleJob(tx, principal, params.jobId, body);
+    const r = await rescheduleWithCapacity(tx, principal, params.jobId, body);
     if (r.ok) return r.job;
     switch (r.reason) {
+      case 'no_shift':
+      case 'busy':
+      case 'van_cannot_handle':
+        throw capacity(r);
+      case 'not_assignable':
+        throw new ApiError(409, 'job.not_assignable', `A ${r.status} job cannot be assigned`);
+      case 'assignee_not_eligible':
+        throw new ApiError(422, 'job.assignee_not_eligible', 'That person cannot do field work here');
       case 'not_found':
         throw jobNotFound();
       case 'version_conflict':

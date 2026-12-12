@@ -14,6 +14,7 @@ export {
   removeVehicle,
   removeLocation,
   eraseCustomer,
+  getJobSite,
   type CreateResult,
   type UpdateResult,
   type ChildUpdateResult,

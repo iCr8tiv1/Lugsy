@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CurrencyCode } from '../money';
 import { JobStatus } from '../events';
 import { defineEndpoint } from './endpoint';
+import { Candidate } from './dispatch';
 
 const id = z.uuid();
 const MAX_WINDOW_HOURS = 12;
@@ -70,7 +71,35 @@ export const TransitionJobRequest = z
   });
 
 export const AssignJobRequest = z.object({ version: z.number().int().positive(), userId: id });
-export const RescheduleJobRequest = z.object({ version: z.number().int().positive(), window: TimeWindow });
+export const RescheduleJobRequest = z.object({
+  version: z.number().int().positive(),
+  window: TimeWindow,
+  /** Give the job to this technician in the same step. Otherwise the current technician keeps it, if free. */
+  assignTo: id.optional(),
+});
+
+/** Who and where, for the person doing the job. */
+export const JobSite = z.object({
+  customer: z.object({ id, name: z.string(), phone: z.string().nullable(), erased: z.boolean() }),
+  vehicle: z.object({
+    id,
+    year: z.number().int().nullable(),
+    make: z.string().nullable(),
+    model: z.string().nullable(),
+    trim: z.string().nullable(),
+    plate: z.string().nullable(),
+    frontTireSize: z.string().nullable(),
+    rearTireSize: z.string().nullable(),
+  }).nullable(),
+  location: z.object({
+    id,
+    label: z.string().nullable(),
+    address: z.object({ line1: z.string(), line2: z.string().optional(), city: z.string(), region: z.string(), postalCode: z.string(), country: z.string() }),
+    lat: z.number(),
+    lng: z.number(),
+    siteNotes: z.string().nullable(),
+  }).nullable(),
+});
 
 export const ListJobsQuery = z.object({
   status: JobStatus.optional(),
@@ -78,8 +107,8 @@ export const ListJobsQuery = z.object({
   from: z.iso.datetime().optional(),
   /** Jobs whose window starts before this time. */
   to: z.iso.datetime().optional(),
-  /** A user id, or "me" for the caller's own jobs. */
-  assignedTo: z.union([id, z.literal('me')]).optional(),
+  /** A user id, "me" for the caller's own jobs, or "none" for jobs nobody is assigned to yet. */
+  assignedTo: z.union([id, z.literal('me'), z.literal('none')]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().max(200).optional(),
 });
@@ -144,7 +173,7 @@ export const assignJob = defineEndpoint({
   operationId: 'assignJob',
   method: 'POST',
   path: '/v1/jobs/{jobId}/assign',
-  summary: 'Assign or reassign a technician. A booked job becomes assigned.',
+  summary: 'Assign or reassign a technician who is on shift for the whole window and has no overlapping job.',
   tags: ['jobs'],
   permission: 'jobs.assign',
   feature: null,
@@ -153,11 +182,37 @@ export const assignJob = defineEndpoint({
   response: { status: 200, body: Job },
 });
 
+export const getJobSite = defineEndpoint({
+  operationId: 'getJobSite',
+  method: 'GET',
+  path: '/v1/jobs/{jobId}/site',
+  summary: 'The customer, vehicle and location for a job. Technicians: only their assigned job, while it is active.',
+  tags: ['jobs'],
+  permission: 'jobs.read',
+  feature: null,
+  sideEffects: false,
+  request: { params: JobParams },
+  response: { status: 200, body: JobSite },
+});
+
+export const getJobCandidates = defineEndpoint({
+  operationId: 'getJobCandidates',
+  method: 'GET',
+  path: '/v1/jobs/{jobId}/candidates',
+  summary: 'Everyone who does field work, whether they could take this job, and why not',
+  tags: ['jobs', 'dispatch'],
+  permission: 'jobs.assign',
+  feature: null,
+  sideEffects: false,
+  request: { params: JobParams },
+  response: { status: 200, body: z.object({ items: z.array(Candidate) }) },
+});
+
 export const rescheduleJob = defineEndpoint({
   operationId: 'rescheduleJob',
   method: 'POST',
   path: '/v1/jobs/{jobId}/reschedule',
-  summary: 'Move a job to a new time window. A job on hold goes back to booked.',
+  summary: 'Move a job to a new time window, optionally to another technician. The technician must be on shift and free.',
   tags: ['jobs'],
   permission: 'jobs.manage',
   feature: null,

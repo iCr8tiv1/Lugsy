@@ -19,3 +19,21 @@ export async function memberCan(tx: Tx, userId: string, permission: string): Pro
   );
   return permissionsFor(roleKeys, roles.rows.map((r) => ({ orgId: r.org_id, key: r.key, permissions: r.permissions }))).has(permission);
 }
+
+/** Active members of the current organization whose roles grant `permission`, by name. */
+export async function membersWithPermission(tx: Tx, permission: string): Promise<Array<{ userId: string; name: string }>> {
+  const m = await tx.query<{ user_id: string; role_keys: string[]; display_name: string }>(
+    `select m.user_id, m.role_keys, u.display_name
+       from core.memberships m join core.users u on u.id = m.user_id
+      where m.status = 'active'
+      order by u.display_name, m.user_id`,
+  );
+  if (m.rows.length === 0) return [];
+  const allKeys = [...new Set(m.rows.flatMap((r) => r.role_keys))];
+  const roles = await tx.query<{ org_id: string | null; key: string; permissions: string[] }>(
+    'select org_id, key, permissions from core.roles where key = any($1::text[])',
+    [allKeys],
+  );
+  const defs = roles.rows.map((r) => ({ orgId: r.org_id, key: r.key, permissions: r.permissions }));
+  return m.rows.filter((r) => permissionsFor(r.role_keys, defs).has(permission)).map((r) => ({ userId: r.user_id, name: r.display_name }));
+}

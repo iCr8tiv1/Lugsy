@@ -15,6 +15,7 @@
     "@lugsy/catalog": "workspace:*",
     "@lugsy/contracts": "workspace:*",
     "@lugsy/core": "workspace:*",
+    "@lugsy/dispatch": "workspace:*",
     "@lugsy/identity": "workspace:*",
     "@lugsy/jobs": "workspace:*",
     "@lugsy/quote": "workspace:*",

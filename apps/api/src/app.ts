@@ -10,6 +10,7 @@ import { customerRoutes } from './routes/customers';
 import { pricingRoutes } from './routes/pricing';
 import { quoteRoutes } from './routes/quotes';
 import { jobRoutes } from './routes/jobs';
+import { dispatchRoutes } from './routes/dispatch';
 
 const problemResponse = (status: 404 | 413 | 500, code: string, title: string, instance: string) =>
   new Response(JSON.stringify(problem({ status, code, title, instance })), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -38,6 +39,7 @@ export function createApp(deps: ApiDeps): Hono {
   pricingRoutes(route);
   quoteRoutes(route);
   jobRoutes(route);
+  dispatchRoutes(route);
 
   app.notFound((c) => problemResponse(404, 'api.not_found', 'Not found', c.req.path));
   app.onError((err, c) => {

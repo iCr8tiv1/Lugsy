@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { AssignJobRequest, CreateJobRequest, Job, JobStatus, ListJobsQuery, RescheduleJobRequest, TransitionJobRequest } from '@lugsy/contracts';
-import { getCustomer } from '@lugsy/booking';
+import { getCustomer, getJobSite as bookingJobSite } from '@lugsy/booking';
 import { emit, memberCan, type Principal, type Tx } from '@lugsy/core';
 import { getQuote } from '@lugsy/quote';
 import { decideTransition, nextStatuses, type TransitionRule } from '../domain/transitions';
@@ -22,6 +22,9 @@ type LineRow = {
 };
 const COLUMNS = `id, status, customer_id, vehicle_id, location_id, quote_id, window_start, window_end, assigned_user_id,
   currency, total_cents, version, created_at, updated_at`;
+
+/** Statuses in which a job holds its technician's time. */
+export const ACTIVE_STATUSES: readonly JobStatus[] = ['booked', 'tires_ordered', 'tires_received', 'assigned', 'en_route', 'on_site', 'on_hold', 'rescheduled'];
 
 async function rules(tx: Tx): Promise<TransitionRule[]> {
   const { rows } = await tx.query<{ from_status: JobStatus; to_status: JobStatus; permission: string }>(
@@ -82,8 +85,8 @@ async function windowIsAhead(tx: Tx, end: string): Promise<boolean> {
 
 /** Locks the job row for the rest of the transaction. */
 async function lock(tx: Tx, jobId: string) {
-  const { rows } = await tx.query<{ status: JobStatus; version: number; assigned_user_id: string | null }>(
-    'select status, version, assigned_user_id from jobs.jobs where id = $1 for update',
+  const { rows } = await tx.query<{ status: JobStatus; version: number; assigned_user_id: string | null; assigned_van_id: string | null }>(
+    'select status, version, assigned_user_id, assigned_van_id from jobs.jobs where id = $1 for update',
     [jobId],
   );
   return rows[0] ?? null;
@@ -181,17 +184,19 @@ export async function listJobs(
 ): Promise<{ ok: true; items: Job[]; nextCursor: string | null } | { ok: false; reason: 'bad_cursor' }> {
   const after = decodeCursor(query.cursor);
   if (query.cursor && !after) return { ok: false, reason: 'bad_cursor' };
-  const assignee = query.assignedTo === 'me' ? principal.userId : (query.assignedTo ?? null);
+  const unassigned = query.assignedTo === 'none';
+  const assignee = query.assignedTo === 'me' ? principal.userId : unassigned ? null : (query.assignedTo ?? null);
   const { rows } = await tx.query<JobRow>(
     `select ${COLUMNS} from jobs.jobs
       where ($1::text is null or status = $1)
         and ($2::timestamptz is null or window_start >= $2)
         and ($3::timestamptz is null or window_start < $3)
         and ($4::uuid is null or assigned_user_id = $4)
+        and (not $8::boolean or assigned_user_id is null)
         and ($5::timestamptz is null or (window_start, id) > ($5::timestamptz, $6::uuid))
       order by window_start, id
       limit $7`,
-    [query.status ?? null, query.from ?? null, query.to ?? null, assignee, after?.[0] ?? null, after?.[1] ?? null, query.limit + 1],
+    [query.status ?? null, query.from ?? null, query.to ?? null, assignee, after?.[0] ?? null, after?.[1] ?? null, query.limit + 1, unassigned],
   );
   const page = await hydrate(tx, principal, rows.slice(0, query.limit));
   const last = page.at(-1);
@@ -237,18 +242,33 @@ export type AssignResult =
 
 const ASSIGNABLE: readonly JobStatus[] = ['booked', 'tires_received', 'assigned'];
 
-export async function assignJob(tx: Tx, principal: Principal, jobId: string, body: z.output<typeof AssignJobRequest>): Promise<AssignResult> {
+/**
+ * Low-level assignment: records the technician (and van) and moves a booked job to assigned. It does
+ * not check shifts or overlapping jobs: call it through @lugsy/dispatch, which does.
+ */
+export async function assignJob(
+  tx: Tx,
+  principal: Principal,
+  jobId: string,
+  body: z.output<typeof AssignJobRequest>,
+  options: { vanId?: string | null } = {},
+): Promise<AssignResult> {
   const row = await lock(tx, jobId);
   if (!row) return { ok: false, reason: 'not_found' };
   if (row.version !== body.version) return { ok: false, reason: 'version_conflict', currentVersion: row.version };
   if (!ASSIGNABLE.includes(row.status)) return { ok: false, reason: 'not_assignable', status: row.status };
   if (!(await memberCan(tx, body.userId, 'jobs.work'))) return { ok: false, reason: 'assignee_not_eligible' };
-  if (row.assigned_user_id === body.userId && row.status === 'assigned') return { ok: true, job: await mustGet(tx, principal, jobId) };
+  const vanId = options.vanId === undefined ? row.assigned_van_id : options.vanId;
+  if (row.assigned_user_id === body.userId && row.status === 'assigned' && row.assigned_van_id === vanId) return { ok: true, job: await mustGet(tx, principal, jobId) };
 
-  const updated = await tx.query<{ version: number }>('update jobs.jobs set assigned_user_id = $2 where id = $1 returning version', [jobId, body.userId]);
+  const updated = await tx.query<{ version: number }>('update jobs.jobs set assigned_user_id = $2, assigned_van_id = $3 where id = $1 returning version', [
+    jobId,
+    body.userId,
+    vanId,
+  ]);
   let version = updated.rows[0]?.version ?? row.version + 1;
   if (row.status !== 'assigned') version = await transition(tx, jobId, 'assigned', version);
-  await emit(tx, 'job.assigned', { type: 'job', id: jobId }, { jobId, userId: body.userId, previousUserId: row.assigned_user_id, version });
+  await emit(tx, 'job.assigned', { type: 'job', id: jobId }, { jobId, userId: body.userId, previousUserId: row.assigned_user_id, vanId, version });
   return { ok: true, job: await mustGet(tx, principal, jobId) };
 }
 
@@ -283,4 +303,71 @@ export async function rescheduleJob(tx: Tx, principal: Principal, jobId: string,
     version,
   });
   return { ok: true, job: await mustGet(tx, principal, jobId) };
+}
+
+// For dispatch ----------------------------------------------------------------
+
+/**
+ * Moves active jobs to another van (or none), keeping their technician: used when a shift's van changes.
+ * Each moved job records a job.assigned event with the same technician and the new van.
+ */
+export async function updateVanForJobs(tx: Tx, jobIds: readonly string[], vanId: string | null): Promise<number> {
+  if (jobIds.length === 0) return 0;
+  const { rows } = await tx.query<{ id: string; assigned_user_id: string; version: number }>(
+    `update jobs.jobs set assigned_van_id = $2
+      where id = any($1::uuid[]) and status = any($3::text[]) and assigned_user_id is not null
+        and assigned_van_id is distinct from $2
+      returning id, assigned_user_id, version`,
+    [jobIds, vanId, ACTIVE_STATUSES],
+  );
+  for (const r of rows) {
+    await emit(tx, 'job.assigned', { type: 'job', id: r.id }, { jobId: r.id, userId: r.assigned_user_id, previousUserId: r.assigned_user_id, vanId, version: r.version });
+  }
+  return rows.length;
+}
+
+/** A technician's active jobs whose windows overlap [start, end), other than `exceptJobId`. */
+export async function assignedJobsOverlapping(
+  tx: Tx,
+  userId: string,
+  window: { start: string; end: string },
+  exceptJobId: string | null = null,
+): Promise<Array<{ id: string; start: string; end: string }>> {
+  const { rows } = await tx.query<{ id: string; window_start: Date; window_end: Date }>(
+    `select id, window_start, window_end from jobs.jobs
+      where assigned_user_id = $1 and status = any($2::text[])
+        and tstzrange(window_start, window_end) && tstzrange($3::timestamptz, $4::timestamptz)
+        and ($5::uuid is null or id <> $5::uuid)
+      order by window_start`,
+    [userId, ACTIVE_STATUSES, window.start, window.end, exceptJobId],
+  );
+  return rows.map((r) => ({ id: r.id, start: r.window_start.toISOString(), end: r.window_end.toISOString() }));
+}
+
+// Job site ----------------------------------------------------------------------
+
+/** While a job is in these statuses its assigned technician can see who and where. */
+const SITE_VISIBLE_TO_ASSIGNEE: readonly JobStatus[] = ['assigned', 'en_route', 'on_site', 'installed'];
+
+export type JobSiteResult =
+  | { ok: true; site: NonNullable<Awaited<ReturnType<typeof bookingJobSite>>> }
+  | { ok: false; reason: 'not_found' | 'not_assignee' | 'not_active' };
+
+/**
+ * Customer, vehicle and location for a job. People who can read customers always see it; a technician
+ * sees it only for a job assigned to them, and only while that job is active.
+ */
+export async function getJobSite(tx: Tx, principal: Principal, jobId: string): Promise<JobSiteResult> {
+  const { rows } = await tx.query<{ status: JobStatus; customer_id: string; vehicle_id: string; location_id: string; assigned_user_id: string | null }>(
+    'select status, customer_id, vehicle_id, location_id, assigned_user_id from jobs.jobs where id = $1',
+    [jobId],
+  );
+  const job = rows[0];
+  if (!job) return { ok: false, reason: 'not_found' };
+  if (!principal.permissions.has('customers.read')) {
+    if (job.assigned_user_id !== principal.userId) return { ok: false, reason: 'not_assignee' };
+    if (!SITE_VISIBLE_TO_ASSIGNEE.includes(job.status)) return { ok: false, reason: 'not_active' };
+  }
+  const site = await bookingJobSite(tx, { customerId: job.customer_id, vehicleId: job.vehicle_id, locationId: job.location_id });
+  return site ? { ok: true, site } : { ok: false, reason: 'not_found' };
 }

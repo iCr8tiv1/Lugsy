@@ -104,9 +104,32 @@ export const JobCreatedV1 = z.object({
   totalCents: z.number().int(),
 });
 /** job.assigned, version 1 */
-export const JobAssignedV1 = z.object({ jobId: uuid, userId: uuid, previousUserId: uuid.nullable(), version: z.number().int().positive() });
+export const JobAssignedV1 = z.object({
+  jobId: uuid,
+  userId: uuid,
+  previousUserId: uuid.nullable(),
+  /** The van of the shift that covers the job, when known. */
+  vanId: uuid.nullable().optional(),
+  version: z.number().int().positive(),
+});
 /** job.rescheduled, version 1 */
 export const JobRescheduledV1 = z.object({ jobId: uuid, windowStart: z.string().datetime(), windowEnd: z.string().datetime(), version: z.number().int().positive() });
+
+/** van.created / van.updated, version 1 */
+export const VanChangedV1 = z.object({ vanId: uuid, status: z.enum(['active', 'maintenance', 'retired']), version: z.number().int().positive() });
+/** shift.created, version 1: when and who, no location */
+export const ShiftCreatedV1 = z.object({ shiftId: uuid, userId: uuid, vanId: uuid.nullable(), start: z.string().datetime(), end: z.string().datetime() });
+/** shift.updated, version 1 */
+export const ShiftUpdatedV1 = z.object({
+  shiftId: uuid,
+  userId: uuid,
+  vanId: uuid.nullable(),
+  start: z.string().datetime(),
+  end: z.string().datetime(),
+  version: z.number().int().positive(),
+});
+/** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
+export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
@@ -128,6 +151,13 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'van.created': { version: 1, payload: VanChangedV1 },
+  'van.updated': { version: 1, payload: VanChangedV1 },
+  'shift.created': { version: 1, payload: ShiftCreatedV1 },
+  'shift.updated': { version: 1, payload: ShiftUpdatedV1 },
+  'shift.cancelled': { version: 1, payload: ShiftChangedV1 },
+  'shift.clocked_in': { version: 1, payload: ShiftChangedV1 },
+  'shift.clocked_out': { version: 1, payload: ShiftChangedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;
 export type EventPayload<T extends EventType> = z.input<(typeof EVENTS)[T]['payload']>;
