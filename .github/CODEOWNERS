@@ -1,0 +1,5 @@
+# Until module owners are named, every change needs the founder's review.
+*                         @iCr8tiv1
+/docs/adr/                @iCr8tiv1
+/packages/db/             @iCr8tiv1
+/.dependency-cruiser.cjs  @iCr8tiv1

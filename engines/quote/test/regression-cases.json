@@ -1,0 +1,50 @@
+[
+  {
+    "name": "Touring set of four",
+    "input": {
+      "tirePriceCents": 14800,
+      "tireCount": 4
+    },
+    "expected": {
+      "subtotalCents": 78500,
+      "taxCents": 4284,
+      "totalCents": 82784
+    }
+  },
+  {
+    "name": "Value pair",
+    "input": {
+      "tirePriceCents": 11200,
+      "tireCount": 2
+    },
+    "expected": {
+      "subtotalCents": 33500,
+      "taxCents": 1638,
+      "totalCents": 35138
+    }
+  },
+  {
+    "name": "Premium set of four",
+    "input": {
+      "tirePriceCents": 19600,
+      "tireCount": 4
+    },
+    "expected": {
+      "subtotalCents": 97700,
+      "taxCents": 5628,
+      "totalCents": 103328
+    }
+  },
+  {
+    "name": "Single tire",
+    "input": {
+      "tirePriceCents": 9999,
+      "tireCount": 1
+    },
+    "expected": {
+      "subtotalCents": 16999,
+      "taxCents": 735,
+      "totalCents": 17734
+    }
+  }
+]
