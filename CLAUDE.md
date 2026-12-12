@@ -58,6 +58,12 @@ plan feature, rate limits and idempotency before the handler runs. Org handlers 
 principal and the request's transaction; throw `ApiError` for expected failures. Tests use
 `@lugsy/core/testing` (in-memory tenancy that passes the same contract suite as Postgres).
 
+## Reacting to events
+
+Write a consumer with `defineConsumer` (apps/workers), list it in `apps/workers/src/consumers.ts`, and do
+database work through `ctx.tx` so it commits with the delivery record. Delivery is at least once and only
+roughly ordered; effects outside the database must be idempotent on the event id (ADR 0016).
+
 ## Definition of done (also in the PR template)
 
 - Tests for every acceptance criterion

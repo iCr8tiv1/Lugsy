@@ -1,0 +1,10 @@
+import { metrics, trace } from '@opentelemetry/api';
+
+export const tracer = trace.getTracer('@lugsy/workers');
+export const meter = metrics.getMeter('@lugsy/workers');
+
+export const delivered = meter.createCounter('lugsy.relay.delivered', { description: 'Events handled by a consumer' });
+export const failed = meter.createCounter('lugsy.relay.failed', { description: 'Consumer attempts that threw' });
+export const deadLettered = meter.createCounter('lugsy.relay.dead_lettered', { description: 'Events moved to core.outbox_dead' });
+export const deliveryLag = meter.createHistogram('lugsy.relay.lag', { description: 'Time from event to full delivery', unit: 'ms' });
+export const purged = meter.createCounter('lugsy.retention.purged', { description: 'Rows removed by retention' });

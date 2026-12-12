@@ -48,6 +48,7 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
   };
 
   return {
+    ready: () => Promise.resolve(),
     async forUser(ctx, fn) {
       const scope: UserScope = {
         tx: noSql,

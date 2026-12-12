@@ -62,6 +62,8 @@ export interface OrgScope {
  * commits only if the callback returns; any throw rolls everything back, idempotency claim included.
  */
 export interface Tenancy {
+  /** Checks the database login and connection. Servers call it once before accepting traffic. */
+  ready(): Promise<void>;
   forUser<T>(ctx: { userId: string; correlationId: string }, fn: (scope: UserScope) => Promise<T>): Promise<T>;
   forOrg<T>(ctx: { userId: string; orgId: string; correlationId: string }, fn: (scope: OrgScope) => Promise<T>): Promise<T>;
 }

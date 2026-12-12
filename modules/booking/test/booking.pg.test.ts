@@ -96,6 +96,16 @@ describe('customers', () => {
     expect(elsewhere.ok).toBe(true);
   });
 
+  it('warns when an edit would give a customer another customer’s phone or email', async () => {
+    const a = await make(ids.orgA, { name: 'Edit Ed', phone: '+19175550101' });
+    const b = await make(ids.orgA, { name: 'Edit Edna', email: 'edna@edit.test' });
+    expect(await inOrg(ids.orgA, (tx) => updateCustomer(tx, b.id, { version: 1, phone: '+19175550101' }))).toEqual({ ok: false, reason: 'possible_duplicate', existing: [a.id] });
+    // Re-saving a customer's own details is not a duplicate of itself.
+    expect((await inOrg(ids.orgA, (tx) => updateCustomer(tx, a.id, { version: 1, phone: '+19175550101', name: 'Edward' }))).ok).toBe(true);
+    const anyway = await inOrg(ids.orgA, (tx) => updateCustomer(tx, b.id, { version: 1, phone: '+19175550101', allowDuplicate: true }));
+    expect(anyway.ok).toBe(true);
+  });
+
   it('pages newest first with a cursor', async () => {
     const made = [];
     for (const n of ['One', 'Two', 'Three']) made.push((await make(ids.orgA, { name: `Pagina ${n}` })).id);
