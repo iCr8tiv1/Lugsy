@@ -25,4 +25,7 @@ for f in "$ROOT"/packages/db/tests/*.sql; do
   echo "$out" | grep -E "PASS|FAIL" | sed -E 's/^psql:[^ ]+ //; s/^NOTICE:  //' || true
   if ! echo "$out" | grep -q "ALL TESTS PASSED" || echo "$out" | grep -q "FAIL"; then status=1; fi
 done
+echo "test     core tenancy against Postgres"
+LUGSY_TEST_DATABASE_URL="$TEST_URL" pnpm --dir "$ROOT" --filter @lugsy/core -s test:db || status=1
+
 [ "$status" -eq 0 ] && echo "database tests passed" || { echo "database tests FAILED"; exit 1; }

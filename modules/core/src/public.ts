@@ -1,7 +1,23 @@
 /**
  * Public interface of the core module. Other modules and apps import ONLY from here.
  * Everything under src/domain, src/app and src/infra is private to this module.
+ * Test doubles live in src/testing.ts (@lugsy/core/testing) and may be imported only by tests.
  */
-export { entitled, type Plan, type Feature } from './domain/entitlements';
+export { entitled, planFromRow, type Plan, type Feature } from './domain/entitlements';
 export { ORGANIZATION_KINDS, type OrganizationKind } from './domain/organization';
-export { requestContextSql, type RequestContext } from './app/request-context';
+export { authorize, type Principal, type AccessDenial } from './domain/principal';
+export { STANDARD_PLANS, STANDARD_ROLES } from './domain/standard-access';
+export { requestContextSql, isUuid, type RequestContext } from './app/request-context';
+export type {
+  Tenancy,
+  UserScope,
+  OrgScope,
+  Tx,
+  AccessResult,
+  IdempotencyStore,
+  IdempotencyClaim,
+  StoredResponse,
+  UserProfile,
+  MembershipSummary,
+} from './app/tenancy';
+export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';

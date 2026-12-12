@@ -11,6 +11,139 @@
     }
   ],
   "paths": {
+    "/v1/me": {
+      "get": {
+        "operationId": "getMe",
+        "summary": "The signed-in user and the organizations they can act for",
+        "tags": [
+          "identity"
+        ],
+        "x-lugsy-permission": "authenticated",
+        "x-lugsy-feature": null,
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "displayName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "kind",
+                          "roles"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "organizations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the token is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request did not match the contract, or an Idempotency-Key was reused with a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; see Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/meta": {
       "get": {
         "operationId": "getMeta",
@@ -20,6 +153,7 @@
         ],
         "x-lugsy-permission": "public",
         "x-lugsy-feature": null,
+        "security": [],
         "parameters": [],
         "responses": {
           "200": {
@@ -64,28 +198,8 @@
               }
             }
           },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "422": {
-            "description": "The request did not match the contract",
+            "description": "The request did not match the contract, or an Idempotency-Key was reused with a different request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -95,7 +209,7 @@
             }
           },
           "429": {
-            "description": "Rate limited",
+            "description": "Rate limited; see Retry-After",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -116,7 +230,23 @@
         ],
         "x-lugsy-permission": "pricing.preview",
         "x-lugsy-feature": "service_studio",
-        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Lugsy-Org-Id",
+            "in": "header",
+            "required": true,
+            "description": "The organization to act for",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -230,7 +360,7 @@
             }
           },
           "401": {
-            "description": "Not signed in",
+            "description": "Not signed in, or the token is invalid",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -240,7 +370,7 @@
             }
           },
           "403": {
-            "description": "Not allowed",
+            "description": "Not a member, missing permission, or the plan lacks the feature",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -250,7 +380,7 @@
             }
           },
           "422": {
-            "description": "The request did not match the contract",
+            "description": "The request did not match the contract, or an Idempotency-Key was reused with a different request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -260,7 +390,7 @@
             }
           },
           "429": {
-            "description": "Rate limited",
+            "description": "Rate limited; see Retry-After",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -402,6 +532,13 @@
           "code"
         ],
         "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     }
   }

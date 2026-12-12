@@ -1,6 +1,33 @@
 import { serve } from '@hono/node-server';
-import { app } from './app';
+import pg from 'pg';
+import { createPgTenancy } from '@lugsy/core';
+import { createJwtVerifier } from '@lugsy/identity';
+import { createApp } from './app';
+import { loadConfig } from './config';
+import { createMemoryRateLimiter } from './rate-limit';
 
-const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: app.fetch, port });
-console.warn(`LUGSY API listening on :${port}`);
+const config = loadConfig(process.env);
+const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX });
+
+const identity = config.AUTH_JWKS_URL
+  ? createJwtVerifier({ issuer: config.AUTH_ISSUER, audience: config.AUTH_AUDIENCE, jwksUrl: config.AUTH_JWKS_URL })
+  : createJwtVerifier({ issuer: config.AUTH_ISSUER, audience: config.AUTH_AUDIENCE, secret: config.AUTH_JWT_SECRET as string });
+
+const app = createApp({
+  identity,
+  tenancy: createPgTenancy(pool),
+  rateLimiter: createMemoryRateLimiter(),
+  limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE },
+  trustProxy: config.TRUST_PROXY,
+  now: () => Date.now(),
+});
+
+const server = serve({ fetch: app.fetch, port: config.PORT });
+console.warn(`LUGSY API listening on :${config.PORT}`);
+
+const shutdown = () => {
+  server.close(() => void pool.end().finally(() => process.exit(0)));
+  setTimeout(() => process.exit(1), 10_000).unref();
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

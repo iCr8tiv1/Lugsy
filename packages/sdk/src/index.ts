@@ -1,5 +1,6 @@
 import {
   endpoints,
+  ORG_HEADER,
   ProblemDetails,
   type EndpointInput,
   type EndpointOutput,
@@ -24,6 +25,8 @@ export interface ClientOptions {
   fetch?: (req: Request) => Promise<Response>;
   /** Returns the signed-in user's access token, if any. */
   getToken?: () => Promise<string | undefined> | string | undefined;
+  /** The organization to act for on org-scoped calls. Use withOrg() to switch. */
+  orgId?: string;
 }
 
 const fillPath = (path: string, params: Record<string, unknown> | undefined) =>
@@ -33,7 +36,7 @@ const fillPath = (path: string, params: Record<string, unknown> | undefined) =>
     return encodeURIComponent(String(v));
   });
 
-export function createClient(options: ClientOptions) {
+export function createClient(options: ClientOptions): LugsyClient {
   const doFetch = options.fetch ?? ((req: Request) => fetch(req));
 
   async function call<K extends OperationId>(operation: K, input: EndpointInput<Endpoints[K]>): Promise<EndpointOutput<Endpoints[K]>> {
@@ -45,6 +48,7 @@ export function createClient(options: ClientOptions) {
     const headers = new Headers({ accept: 'application/json' });
     const token = await options.getToken?.();
     if (token) headers.set('authorization', `Bearer ${token}`);
+    if (options.orgId) headers.set(ORG_HEADER, options.orgId);
     if (e.sideEffects) headers.set('idempotency-key', i.idempotencyKey ?? crypto.randomUUID());
     let body: string | undefined;
     if (i.body !== undefined) {
@@ -61,7 +65,11 @@ export function createClient(options: ClientOptions) {
     return payload as EndpointOutput<Endpoints[K]>;
   }
 
-  return { call };
+  return { call, withOrg: (orgId: string) => createClient({ ...options, orgId }) };
 }
 
-export type LugsyClient = ReturnType<typeof createClient>;
+export interface LugsyClient {
+  call<K extends OperationId>(operation: K, input: EndpointInput<Endpoints[K]>): Promise<EndpointOutput<Endpoints[K]>>;
+  /** The same client acting for another organization. */
+  withOrg(orgId: string): LugsyClient;
+}

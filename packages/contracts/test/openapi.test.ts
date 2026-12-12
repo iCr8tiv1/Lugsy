@@ -14,6 +14,22 @@ describe('openapi', () => {
     expect(doc.paths['/v1/meta']?.get?.operationId).toBe('getMeta');
   });
 
+  it('documents sign-in and organization selection by scope', () => {
+    const preview = doc.paths['/v1/service-studio/rule-sets/preview']?.post as { security: unknown; parameters: Array<{ name: string }>; responses: Record<string, unknown> };
+    expect(preview.security).toEqual([{ bearer: [] }]);
+    expect(preview.parameters.map((p) => p.name)).toContain('Lugsy-Org-Id');
+    expect(Object.keys(preview.responses)).toEqual(expect.arrayContaining(['401', '403', '429']));
+
+    const me = doc.paths['/v1/me']?.get as { security: unknown; parameters: Array<{ name: string }>; responses: Record<string, unknown> };
+    expect(me.security).toEqual([{ bearer: [] }]);
+    expect(me.parameters.map((p) => p.name)).not.toContain('Lugsy-Org-Id');
+    expect(me.responses['403']).toBeUndefined();
+
+    const meta = doc.paths['/v1/meta']?.get as { security: unknown; responses: Record<string, unknown> };
+    expect(meta.security).toEqual([]);
+    expect(meta.responses['401']).toBeUndefined();
+  });
+
   it('is deterministic', () => {
     expect(JSON.stringify(buildOpenApi(endpoints, '1.0.0'))).toBe(JSON.stringify(doc));
   });

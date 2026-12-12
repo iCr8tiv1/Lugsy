@@ -21,6 +21,9 @@ describe('request context', () => {
     expect(q.text).toContain("set_config('app.org_id', $1, true)");
     expect(q.values).toEqual(['0000000a-0000-7000-8000-000000000000', '']);
   });
+  it('leaves the organization empty in a user-only context', () => {
+    expect(requestContextSql({ orgId: null, userId: '0000000b-0000-7000-8000-000000000000', correlationId: 'x' }).values).toEqual(['', '0000000b-0000-7000-8000-000000000000']);
+  });
   it('refuses anything that is not a UUID', () => {
     expect(() => requestContextSql({ orgId: "x'; drop table jobs.jobs; --", userId: null, correlationId: 'x' })).toThrow();
   });

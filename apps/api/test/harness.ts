@@ -1,0 +1,67 @@
+import { createMemoryTenancy } from '@lugsy/core/testing';
+import type { IdentityVerifier } from '@lugsy/identity';
+import { createApp } from '../src/app';
+import type { ApiDeps } from '../src/deps';
+import { createMemoryRateLimiter } from '../src/rate-limit';
+
+export const ids = {
+  owner: '0190a000-0000-7000-8000-000000000001',
+  tech: '0190a000-0000-7000-8000-000000000002',
+  stranger: '0190a000-0000-7000-8000-000000000003',
+  ghost: '0190a000-0000-7000-8000-000000000004', // valid sign-in, no profile yet
+  fleet: '0190a000-0000-7000-8000-0000000000f1',
+  solo: '0190a000-0000-7000-8000-0000000000f2',
+  partner: '0190a000-0000-7000-8000-0000000000f3',
+  suspended: '0190a000-0000-7000-8000-0000000000f4',
+};
+type Who = 'owner' | 'tech' | 'stranger' | 'ghost';
+
+/** Test tokens: "token-owner" signs in as ids.owner, and so on. Anything else is invalid. */
+export const token = (who: Who) => `token-${who}`;
+const identity: IdentityVerifier = {
+  verify: async (t) => {
+    const who = t.slice(6) as Who;
+    return t.startsWith('token-') && ['owner', 'tech', 'stranger', 'ghost'].includes(who) ? { userId: ids[who], email: null } : null;
+  },
+};
+
+export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
+  const clock = { now: 1_800_000_000_000 };
+  const tenancy = createMemoryTenancy({
+    users: [
+      { id: ids.owner, email: 'ola@alpha.test', displayName: 'Ola Owner' },
+      { id: ids.tech, displayName: 'Tess Tech' },
+      { id: ids.stranger, displayName: 'Sam Stranger' },
+    ],
+    organizations: [
+      { id: ids.fleet, name: 'Alpha Mobile Tire', kind: 'fleet_operator', planKey: 'fleet' },
+      { id: ids.solo, name: 'Bravo Solo', kind: 'solo_operator', planKey: 'solo' },
+      { id: ids.partner, name: 'Charlie Partners', kind: 'partner_company', planKey: 'network_partner' },
+      { id: ids.suspended, name: 'Delta Closed', kind: 'solo_operator', planKey: 'solo', status: 'suspended' },
+    ],
+    memberships: [
+      { orgId: ids.fleet, userId: ids.owner, roleKeys: ['owner'] },
+      { orgId: ids.solo, userId: ids.owner, roleKeys: ['owner'] },
+      { orgId: ids.partner, userId: ids.owner, roleKeys: ['owner'] },
+      { orgId: ids.suspended, userId: ids.owner, roleKeys: ['owner'] },
+      { orgId: ids.fleet, userId: ids.tech, roleKeys: ['technician'] },
+    ],
+  });
+  const deps: ApiDeps = {
+    identity,
+    tenancy,
+    rateLimiter: createMemoryRateLimiter(),
+    limits: { ipPerMinute: 120, userPerMinute: 600 },
+    trustProxy: false,
+    now: () => clock.now,
+    ...overrides,
+  };
+  return { app: createApp(deps), deps, tenancy, clock };
+}
+
+export const headers = (who?: Who, orgId?: string, extra: Record<string, string> = {}): Record<string, string> => ({
+  'content-type': 'application/json',
+  ...(who ? { authorization: `Bearer ${token(who)}` } : {}),
+  ...(orgId ? { 'lugsy-org-id': orgId } : {}),
+  ...extra,
+});

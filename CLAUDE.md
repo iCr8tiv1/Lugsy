@@ -30,7 +30,7 @@ apps/       api (Hono), workers, web, mobile — clients of modules via public.t
 modules/    core booking catalog quote jobs dispatch supply money intel
             src/public.ts (only import surface) · src/domain · src/app · src/infra · migrations · test
 engines/    quote dispatch fitment — pure logic
-adapters/   payments maps fitment-data distributors queue ai messaging
+adapters/   identity (now) · payments maps fitment-data distributors queue ai messaging (later)
 packages/   contracts (Zod → OpenAPI, SDK, events) · db (migrations, SQL tests) · ui · config
 docs/adr/   one file per decision
 ```
@@ -46,8 +46,17 @@ docs/adr/   one file per decision
 ```
 pnpm install
 pnpm check          # typecheck, lint, boundaries, boundary self-test, unit tests
-pnpm db:test        # fresh database, all migrations, all SQL tests (needs DATABASE_URL with PostGIS)
+pnpm db:test        # fresh database, all migrations, SQL tests, core tenancy suite (needs DATABASE_URL with PostGIS)
+pnpm contracts:generate   # after changing an endpoint; commit openapi.json
 ```
+
+## Writing an endpoint
+
+Define it in `packages/contracts` (permission, plan feature, side effects, schemas), then register it in
+`apps/api` with `route(endpoint, handler)`. The router has already checked sign-in, organization, permission,
+plan feature, rate limits and idempotency before the handler runs. Org handlers use `ctx.org()` for the
+principal and the request's transaction; throw `ApiError` for expected failures. Tests use
+`@lugsy/core/testing` (in-memory tenancy that passes the same contract suite as Postgres).
 
 ## Definition of done (also in the PR template)
 
