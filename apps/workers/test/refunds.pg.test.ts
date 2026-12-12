@@ -24,7 +24,7 @@ afterAll(() => owner.end());
 const tenancy = createPgTenancy(owner, { allowPrivilegedLogin: true });
 const db = createPgWorkerDb(owner, { allowPrivilegedLogin: true });
 const provider = createTestPaymentsProvider({ webhookSecret: 'whsec_workers_test_0001' });
-const consumers = buildConsumers({ payments: provider.provider });
+const consumers = buildConsumers({ payments: provider.provider, distributors: {} });
 const clock = { now: Date.now() };
 const options = { batchSize: 100, leaseSeconds: 60, maxAttempts: 3, now: () => clock.now, random: () => 0 };
 

@@ -1,6 +1,21 @@
 import { getMeta } from './meta';
 import { getMe } from './me';
 import {
+  cancelSupplierOrder,
+  confirmSupplierOrder,
+  createDistributorAccount,
+  createStockLocation,
+  getOnHand,
+  getSupplierOrder,
+  listDistributorAccounts,
+  listExceptions,
+  listStockLocations,
+  listSupplierOrders,
+  orderTiresForJob,
+  receiveSupplierOrder,
+  resolveException,
+} from './supply';
+import {
   addLocation,
   addVehicle,
   createCustomer,
@@ -48,6 +63,19 @@ import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, lis
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  cancelSupplierOrder,
+  confirmSupplierOrder,
+  createDistributorAccount,
+  createStockLocation,
+  getOnHand,
+  getSupplierOrder,
+  listDistributorAccounts,
+  listExceptions,
+  listStockLocations,
+  listSupplierOrders,
+  orderTiresForJob,
+  receiveSupplierOrder,
+  resolveException,
   acceptInvitation,
   createInvitation,
   createOrganization,
@@ -132,3 +160,4 @@ export * from './dispatch';
 export * from './payments';
 export * from './online-booking';
 export * from './organizations';
+export * from './supply';

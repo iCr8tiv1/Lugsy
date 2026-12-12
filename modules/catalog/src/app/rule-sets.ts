@@ -117,3 +117,36 @@ export async function tireProductExists(tx: Tx, productId: string): Promise<bool
   const { rows } = await tx.query('select 1 from catalog.tire_products where id = $1', [productId]);
   return rows.length === 1;
 }
+
+export interface TireProductInfo {
+  id: string;
+  description: string;
+  mpn: string | null;
+  upc: string | null;
+}
+
+const productInfo = (r: { id: string; brand: string; model: string; size: string; identifiers: Record<string, unknown> | null }): TireProductInfo => ({
+  id: r.id,
+  description: `${r.brand} ${r.model} ${r.size}`,
+  mpn: typeof r.identifiers?.mpn === 'string' ? r.identifiers.mpn : null,
+  upc: typeof r.identifiers?.upc === 'string' ? r.identifiers.upc : null,
+});
+
+/** Names and identifiers (part number, barcode) of catalog tires, for ordering and receiving. */
+export async function tireProductsByIds(tx: Tx, ids: readonly string[]): Promise<Map<string, TireProductInfo>> {
+  if (ids.length === 0) return new Map();
+  const { rows } = await tx.query<{ id: string; brand: string; model: string; size: string; identifiers: Record<string, unknown> | null }>(
+    'select id, brand, model, size, identifiers from catalog.tire_products where id = any($1::uuid[])',
+    [ids],
+  );
+  return new Map(rows.map((r) => [r.id, productInfo(r)]));
+}
+
+/** The catalog tire with this barcode, if any. */
+export async function tireProductByUpc(tx: Tx, upc: string): Promise<TireProductInfo | null> {
+  const { rows } = await tx.query<{ id: string; brand: string; model: string; size: string; identifiers: Record<string, unknown> | null }>(
+    "select id, brand, model, size, identifiers from catalog.tire_products where identifiers->>'upc' = $1 limit 1",
+    [upc],
+  );
+  return rows[0] ? productInfo(rows[0]) : null;
+}

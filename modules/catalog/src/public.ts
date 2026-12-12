@@ -10,6 +10,9 @@ export {
   getPublishedRuleSet,
   ruleSetNumbers,
   tireProductExists,
+  tireProductsByIds,
+  tireProductByUpc,
+  type TireProductInfo,
   type DraftResult,
 } from './app/rule-sets';
 export {

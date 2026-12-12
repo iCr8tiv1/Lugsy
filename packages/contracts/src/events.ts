@@ -131,6 +131,23 @@ export const ShiftUpdatedV1 = z.object({
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
+/** supply.account_added, version 1 */
+export const SupplyAccountAddedV1 = z.object({ accountId: uuid, distributorKey: z.string(), isDefault: z.boolean() });
+/** supply.location_added, version 1 */
+export const SupplyLocationAddedV1 = z.object({ locationId: uuid, kind: z.string(), isDefaultHub: z.boolean() });
+/** supply.order_placed, version 1 */
+export const SupplyOrderPlacedV1 = z.object({ orderId: uuid, jobId: uuid.nullable(), distributorKey: z.string(), status: z.string(), confirmBy: z.iso.datetime().nullable(), receiveBy: z.iso.datetime().nullable() });
+/** supply.order_confirmed, version 1 */
+export const SupplyOrderConfirmedV1 = z.object({ orderId: uuid, jobId: uuid.nullable(), promisedAt: z.iso.datetime().nullable(), totalCents: z.number().int() });
+/** supply.order_late, version 1: a deadline passed (stage says which). */
+export const SupplyOrderLateV1 = z.object({ orderId: uuid, jobId: uuid.nullable(), stage: z.enum(['confirm', 'receive']) });
+/** supply.order_received, version 1 */
+export const SupplyOrderReceivedV1 = z.object({ orderId: uuid, jobId: uuid.nullable(), complete: z.boolean() });
+/** supply.order_cancelled, version 1 */
+export const SupplyOrderCancelledV1 = z.object({ orderId: uuid, jobId: uuid.nullable(), reason: z.string() });
+/** job.exception_opened and job.exception_resolved, version 1 */
+export const JobExceptionChangedV1 = z.object({ exceptionId: uuid, jobId: uuid, code: z.string(), status: z.string() });
+
 /** organization.created, version 1 */
 export const OrganizationCreatedV1 = z.object({ orgId: uuid, kind: z.string(), planKey: z.string() });
 /** organization.updated, version 1: which settings changed, not their values. */
@@ -192,6 +209,15 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'supply.account_added': { version: 1, payload: SupplyAccountAddedV1 },
+  'supply.location_added': { version: 1, payload: SupplyLocationAddedV1 },
+  'supply.order_placed': { version: 1, payload: SupplyOrderPlacedV1 },
+  'supply.order_confirmed': { version: 1, payload: SupplyOrderConfirmedV1 },
+  'supply.order_late': { version: 1, payload: SupplyOrderLateV1 },
+  'supply.order_received': { version: 1, payload: SupplyOrderReceivedV1 },
+  'supply.order_cancelled': { version: 1, payload: SupplyOrderCancelledV1 },
+  'job.exception_opened': { version: 1, payload: JobExceptionChangedV1 },
+  'job.exception_resolved': { version: 1, payload: JobExceptionChangedV1 },
   'organization.created': { version: 1, payload: OrganizationCreatedV1 },
   'organization.updated': { version: 1, payload: OrganizationUpdatedV1 },
   'member.invited': { version: 1, payload: MemberInvitedV1 },

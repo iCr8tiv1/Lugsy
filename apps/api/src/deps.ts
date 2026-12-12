@@ -1,5 +1,6 @@
 import type { IdentityVerifier } from '@lugsy/identity';
 import type { PaymentsProvider } from '@lugsy/payments-adapter';
+import type { Distributors } from '@lugsy/supply';
 import type { Tenancy } from '@lugsy/core';
 import type { RateLimiter } from './rate-limit';
 
@@ -9,6 +10,8 @@ export interface ApiDeps {
   tenancy: Tenancy;
   /** The card processor (Stripe in production, the test provider elsewhere). */
   payments: PaymentsProvider;
+  /** Tire distributor connections by key ('manual' everywhere; 'test' outside production). */
+  distributors: Distributors;
   rateLimiter: RateLimiter;
   /** Requests per minute: per address (anonymous), per user, and online bookings started per address. */
   limits: { ipPerMinute: number; userPerMinute: number; bookingsPerMinute?: number };

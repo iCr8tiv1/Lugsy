@@ -428,3 +428,36 @@ export async function jobIdsForCustomer(tx: Tx, customerId: string): Promise<str
   const { rows } = await tx.query<{ id: string }>('select id from jobs.jobs where customer_id = $1', [customerId]);
   return rows.map((r) => r.id);
 }
+
+// Supply ----------------------------------------------------------------
+
+/** What supply needs to order a job's tires: its status, window, and tire lines (catalog product when known). */
+export async function jobSupplyFacts(tx: Tx, jobId: string): Promise<{ status: JobStatus; windowStart: string; tireLines: Array<{ productId: string | null; quantity: number; description: string }> } | null> {
+  const job = (await tx.query<{ status: JobStatus; window_start: Date }>('select status, window_start from jobs.jobs where id = $1', [jobId])).rows[0];
+  if (!job) return null;
+  const lines = await tx.query<{ tire_product_id: string | null; quantity: string; description: string | null }>(
+    "select tire_product_id, quantity, description from jobs.job_lines where job_id = $1 and kind = 'tire' order by position",
+    [jobId],
+  );
+  return {
+    status: job.status,
+    windowStart: job.window_start.toISOString(),
+    tireLines: lines.rows.map((l) => ({ productId: l.tire_product_id, quantity: Number(l.quantity), description: l.description ?? '' })),
+  };
+}
+
+/** Moves a booked job to tires_ordered (a system step, from supply). Does nothing in any other status. */
+export async function markTiresOrdered(tx: Tx, jobId: string): Promise<boolean> {
+  const row = await lock(tx, jobId);
+  if (!row || row.status !== 'booked') return false;
+  await transition(tx, jobId, 'tires_ordered', row.version, { code: 'tires_ordered' });
+  return true;
+}
+
+/** Moves a job waiting for tires to tires_received once they are in the hub. Does nothing otherwise. */
+export async function markTiresReceived(tx: Tx, jobId: string): Promise<boolean> {
+  const row = await lock(tx, jobId);
+  if (!row || row.status !== 'tires_ordered') return false;
+  await transition(tx, jobId, 'tires_received', row.version, { code: 'tires_received' });
+  return true;
+}
