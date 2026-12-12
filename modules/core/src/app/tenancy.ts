@@ -66,4 +66,10 @@ export interface Tenancy {
   ready(): Promise<void>;
   forUser<T>(ctx: { userId: string; correlationId: string }, fn: (scope: UserScope) => Promise<T>): Promise<T>;
   forOrg<T>(ctx: { userId: string; orgId: string; correlationId: string }, fn: (scope: OrgScope) => Promise<T>): Promise<T>;
+  /**
+   * Work done for an organization with no signed-in user: verified provider webhooks, scheduled work.
+   * Row-level security still limits it to that one organization; events record actor 'system'.
+   * Callers must have established the organization from a verified source, never from user input.
+   */
+  forSystem<T>(ctx: { orgId: string; correlationId: string }, fn: (tx: Tx) => Promise<T>): Promise<T>;
 }

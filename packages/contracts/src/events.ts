@@ -131,6 +131,21 @@ export const ShiftUpdatedV1 = z.object({
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
+/** payment.created, version 1 */
+export const PaymentCreatedV1 = z.object({ paymentId: uuid, jobId: uuid, amountCents: z.number().int(), currency: CurrencyCode });
+/** payment.captured, version 1 */
+export const PaymentCapturedV1 = z.object({ paymentId: uuid, jobId: uuid, amountCents: z.number().int(), currency: CurrencyCode, ledgerTxnId: uuid });
+/** payment.failed, version 1 */
+export const PaymentFailedV1 = z.object({ paymentId: uuid, jobId: uuid, failureCode: z.string().nullable() });
+/** refund.requested, version 1 */
+export const RefundRequestedV1 = z.object({ refundId: uuid, paymentId: uuid, jobId: uuid, amountCents: z.number().int(), currency: CurrencyCode });
+/** refund.succeeded, version 1 */
+export const RefundSucceededV1 = z.object({ refundId: uuid, paymentId: uuid, jobId: uuid, amountCents: z.number().int(), ledgerTxnId: uuid });
+/** refund.failed, version 1 */
+export const RefundFailedV1 = z.object({ refundId: uuid, paymentId: uuid, jobId: uuid, failureCode: z.string().nullable() });
+/** payment.account_connected, version 1 */
+export const PaymentAccountConnectedV1 = z.object({ provider: z.string(), chargesEnabled: z.boolean() });
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -151,6 +166,13 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'payment.created': { version: 1, payload: PaymentCreatedV1 },
+  'payment.captured': { version: 1, payload: PaymentCapturedV1 },
+  'payment.failed': { version: 1, payload: PaymentFailedV1 },
+  'payment.account_connected': { version: 1, payload: PaymentAccountConnectedV1 },
+  'refund.requested': { version: 1, payload: RefundRequestedV1 },
+  'refund.succeeded': { version: 1, payload: RefundSucceededV1 },
+  'refund.failed': { version: 1, payload: RefundFailedV1 },
   'van.created': { version: 1, payload: VanChangedV1 },
   'van.updated': { version: 1, payload: VanChangedV1 },
   'shift.created': { version: 1, payload: ShiftCreatedV1 },

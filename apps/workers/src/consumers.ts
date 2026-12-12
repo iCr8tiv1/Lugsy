@@ -1,8 +1,28 @@
-import type { Consumer } from './consumer';
+import { processRefund, type PaymentGateway } from '@lugsy/money';
+import { defineConsumer, type Consumer } from './consumer';
+
+export interface ConsumerDeps {
+  /** The payment processor, the same one the API uses. */
+  payments: PaymentGateway;
+}
 
 /**
- * Every consumer the workers run. Modules export their consumers from src/public.ts and they are
- * listed here. None yet: the first arrive with notifications (customer and technician messages)
- * and webhooks. Until then the relay still drains the outbox; the event log keeps every event.
+ * Every consumer the workers run. Modules export the work from src/public.ts; consumers here only
+ * route events to it.
  */
-export const consumers: readonly Consumer[] = [];
+export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
+  return [
+    /**
+     * Sends a requested refund to the provider. The provider call is idempotent on the refund id, so a
+     * redelivery or a retry after a crash never refunds twice. A temporary failure throws, and the relay
+     * retries with backoff; a permanent refusal marks the refund failed and emits refund.failed.
+     */
+    defineConsumer({
+      name: 'money.refunds',
+      topics: ['refund.requested'],
+      handle: async (event, ctx) => {
+        await processRefund(ctx.tx, deps.payments, event.payload.refundId);
+      },
+    }),
+  ];
+}

@@ -4,10 +4,11 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Customer, CustomerDetail, CustomerPage, Job, JobPage, JobSite, Location, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
+import { signWebhook } from '@lugsy/payments-adapter';
 import { seedFixture } from '@lugsy/core/testing';
-import { fixture, headers, ids, makeTestApp } from './harness';
+import { TEST_WEBHOOK_SECRET, fixture, headers, ids, makeTestApp } from './harness';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
@@ -15,7 +16,7 @@ const owner = new pg.Pool({ connectionString: url, max: 6 });
 afterAll(() => owner.end());
 beforeAll(() => seedFixture(owner, fixture));
 
-const { app } = makeTestApp({ tenancy: createPgTenancy(owner, { allowPrivilegedLogin: true }), limits: { ipPerMinute: 10_000, userPerMinute: 10_000 } });
+const { app, payments, clock } = makeTestApp({ tenancy: createPgTenancy(owner, { allowPrivilegedLogin: true }), limits: { ipPerMinute: 10_000, userPerMinute: 10_000 } });
 
 type Who = 'owner' | 'tech' | 'stranger';
 const send = (method: string, path: string, who: Who, orgId: string, body?: unknown, key?: string) =>
@@ -274,5 +275,72 @@ describe('jobs through the API', () => {
     const tech = await send('POST', `/v1/jobs/${job.id}/transitions`, 'tech', ids.fleet, { to: 'on_hold', version: job.version, reason: 'weather' }, 'move-0000003');
     expect(tech.status).toBe(403);
     expect(ProblemDetails.parse(await tech.json()).detail).toContain('jobs.manage');
+  });
+});
+
+describe('payments through the API', () => {
+  const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const deliver = (hook: { rawBody: string; headers: Record<string, string> }) =>
+    app.request('/webhooks/payments', { method: 'POST', headers: { 'content-type': 'application/json', ...hook.headers }, body: hook.rawBody });
+
+  it('connects an account, takes payment for an installed job, books it from the signed webhook, and refunds', async () => {
+    expect(await codeOf(await send('PUT', '/v1/payments/account', 'owner', ids.fleet, { accountRef: 'acct_test_missing' }, 'pay-0000001'))).toBe('payment.account_not_found');
+    expect((await send('PUT', '/v1/payments/account', 'tech', ids.fleet, { accountRef: 'acct_test_enabled' }, 'pay-0000002')).status).toBe(403);
+    const account = PaymentAccount.parse(await (await send('PUT', '/v1/payments/account', 'owner', ids.fleet, { accountRef: 'acct_test_enabled' }, 'pay-0000003')).json());
+    expect(account).toMatchObject({ provider: 'test', chargesEnabled: true });
+
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Pays Through Api' }, 'pay-0000004')).json());
+    const l = Location.parse(await (await send('POST', `/v1/customers/${c.id}/locations`, 'owner', ids.fleet, { address, lat: 42.35, lng: -71.05 }, 'pay-0000005')).json());
+    const v = Vehicle.parse(await (await send('POST', `/v1/customers/${c.id}/vehicles`, 'owner', ids.fleet, { make: 'Mazda', model: 'CX-5' }, 'pay-0000005v')).json());
+    const q = Quote.parse(await (await send('POST', '/v1/quotes', 'owner', ids.fleet, { customerId: c.id, vehicleId: v.id, tire: { description: 'Goodyear Assurance 215/55R17', unitPriceCents: 12900 }, tireCount: 2 }, 'pay-0000006')).json());
+    await send('POST', `/v1/quotes/${q.id}/accept`, 'owner', ids.fleet, { version: 1 }, 'pay-0000007');
+    await send('POST', '/v1/shifts', 'owner', ids.fleet, { userId: ids.tech, start: hours(100), end: hours(108) }, 'pay-0000008');
+    let job = Job.parse(await (await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window: { start: hours(101), end: hours(103) } }, 'pay-0000009')).json());
+
+    expect(await codeOf(await send('POST', `/v1/jobs/${job.id}/payments`, 'tech', ids.fleet, undefined, 'pay-0000010'))).toBe('payment.job_not_payable');
+    job = Job.parse(await (await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'pay-0000011')).json());
+    for (const [i, to] of (['en_route', 'on_site', 'installed'] as const).entries()) {
+      job = Job.parse(await (await send('POST', `/v1/jobs/${job.id}/transitions`, 'tech', ids.fleet, { to, version: job.version }, `pay-00000t${i}`)).json());
+    }
+
+    const created = await send('POST', `/v1/jobs/${job.id}/payments`, 'tech', ids.fleet, undefined, 'pay-0000012');
+    expect(created.status).toBe(201);
+    const { payment, clientSecret } = CreatePaymentResponse.parse(await created.json());
+    expect(payment).toMatchObject({ status: 'pending', amountCents: job.totalCents });
+    expect(clientSecret).toMatch(/_secret_/);
+    const ref = `test_pi_${payment.id.replace(/-/g, '')}`; // the test provider's reference for this payment
+
+    // The webhook: unsigned, tampered and stale deliveries are refused; a good one is applied once.
+    const good = payments.paymentWebhook(ref, 'succeeded', clock.now);
+    expect((await deliver({ rawBody: good.rawBody, headers: {} })).status).toBe(400);
+    expect((await deliver({ rawBody: good.rawBody.replace(String(job.totalCents), '1'), headers: good.headers })).status).toBe(400);
+    expect((await deliver(payments.paymentWebhook(ref, 'succeeded', clock.now - 10 * 60_000))).status).toBe(400);
+    const applied = await deliver(good);
+    expect([applied.status, ((await applied.json()) as { result: string }).result]).toEqual([200, 'applied']);
+    expect(((await (await deliver(good)).json()) as { result: string }).result).toBe('duplicate');
+    // Signed, for this organization, but for a payment this database has never seen: retried later, not dropped.
+    const stray = payments.paymentWebhook(ref, 'succeeded', clock.now);
+    const strayBody = stray.rawBody.replace(ref, 'test_pi_not_ours');
+    const later = await deliver({ rawBody: strayBody, headers: { 'stripe-signature': signWebhook(TEST_WEBHOOK_SECRET, strayBody, Math.floor(clock.now / 1000)) } });
+    expect([later.status, await codeOf(later)]).toEqual([503, 'webhook.retry_later']);
+    const strayId = (JSON.parse(strayBody) as { id: string }).id;
+    expect(await count('select count(*)::int n from money.provider_events where event_id = $1', [strayId])).toBe(0);
+
+    expect(Job.parse(await (await send('GET', `/v1/jobs/${job.id}`, 'owner', ids.fleet)).json()).status).toBe('paid');
+    expect((await send('GET', `/v1/jobs/${job.id}/ledger`, 'tech', ids.fleet)).status).toBe(403);
+    const ledger = JobLedger.parse(await (await send('GET', `/v1/jobs/${job.id}/ledger`, 'owner', ids.fleet)).json());
+    expect(ledger.totals).toEqual({ debitCents: job.totalCents, creditCents: job.totalCents });
+    expect(await codeOf(await send('POST', `/v1/jobs/${job.id}/payments`, 'tech', ids.fleet, undefined, 'pay-0000013'))).toBe('payment.already_paid');
+
+    expect((await send('POST', `/v1/payments/${payment.id}/refunds`, 'tech', ids.fleet, { amountCents: 100, reason: 'other' }, 'pay-0000014')).status).toBe(403);
+    const tooMuch = await send('POST', `/v1/payments/${payment.id}/refunds`, 'owner', ids.fleet, { amountCents: job.totalCents + 1, reason: 'other' }, 'pay-0000015');
+    expect(await codeOf(tooMuch)).toBe('refund.exceeds_refundable');
+    const refunded = await send('POST', `/v1/payments/${payment.id}/refunds`, 'owner', ids.fleet, { amountCents: 2500, reason: 'service_issue' }, 'pay-0000016');
+    expect(refunded.status).toBe(202);
+    const refund = Payment.parse(await refunded.json()).refunds[0];
+    expect(refund).toMatchObject({ amountCents: 2500, status: 'requested' });
+    expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'refund.requested' and aggregate_id = $2", [ids.fleet, refund?.id])).toBe(1);
+    expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/payments`, 'owner', ids.solo))).toBe('job.not_found');
+    expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/ledger`, 'owner', ids.solo))).toBe('job.not_found');
   });
 });

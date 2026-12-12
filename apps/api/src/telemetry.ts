@@ -9,3 +9,5 @@ const meter = metrics.getMeter('@lugsy/api');
 
 export const requestCount = meter.createCounter('lugsy.api.requests', { description: 'API requests by operation and status' });
 export const requestDuration = meter.createHistogram('lugsy.api.request.duration', { description: 'API request duration', unit: 'ms' });
+/** Payment webhooks by event kind and result; alert on needs-attention results and on retry_later that does not clear. */
+export const webhookCount = meter.createCounter('lugsy.payments.webhooks', { description: 'Payment provider webhooks by kind and result' });

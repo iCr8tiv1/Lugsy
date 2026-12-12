@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PERMISSIONS } from '@lugsy/contracts';
-import { createPgTenancy, STANDARD_PLANS, STANDARD_ROLES } from '../src/public';
+import { createPgTenancy, emit, STANDARD_PLANS, STANDARD_ROLES } from '../src/public';
 import { seedFixture, type MemoryFixture } from '../src/testing';
 import { tenancyContract } from './tenancy.contract';
 
@@ -68,6 +68,22 @@ describe('postgres only', () => {
       (await s.tx.query('select id from core.organizations')).rows.length,
     );
     expect(orgs).toBe(1);
+  });
+
+  it('limits system work to its organization and records system events', async () => {
+    const [a, b, alice] = [randomUUID(), randomUUID(), randomUUID()];
+    await seed({
+      users: [{ id: alice, displayName: 'Alice' }],
+      organizations: [{ id: a, name: 'Sys A', kind: 'solo_operator', planKey: 'solo' }, { id: b, name: 'Sys B', kind: 'solo_operator', planKey: 'solo' }],
+      memberships: [{ orgId: a, userId: alice, roleKeys: ['owner'] }],
+    });
+    const seen = await tenancy.forSystem({ orgId: a, correlationId: randomUUID() }, async (tx) => {
+      const orgs = (await tx.query<{ id: string }>('select id from core.organizations')).rows.map((r) => r.id);
+      const ev = await emit(tx, 'van.created', { type: 'van', id: alice }, { vanId: alice, status: 'active', version: 1 });
+      return { orgs, ev };
+    });
+    expect(seen.orgs).toEqual([a]);
+    expect((await owner.query('select actor_kind, actor_user_id from core.event_log where id = $1', [seen.ev])).rows[0]).toEqual({ actor_kind: 'system', actor_user_id: null });
   });
 
   it('refuses to serve requests from a superuser login', async () => {

@@ -14,6 +14,12 @@ export const WorkerConfig = z.object({
   BACKLOG_CHECK_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   /** Warn when the oldest undelivered event is older than this. */
   BACKLOG_WARN_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
+  NODE_ENV: z.string().default('development'),
+  /** Must match the API: refunds go to the same processor that took the payment. */
+  PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
+  STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+  TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('whsec_local_development_only'),
 });
 export type WorkerConfig = z.infer<typeof WorkerConfig>;
 

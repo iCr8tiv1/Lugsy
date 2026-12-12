@@ -86,6 +86,12 @@ export function tenancyContract(name: string, make: MakeTenancy) {
       expect(await t.forUser({ userId: randomUUID(), correlationId: randomUUID() }, (s) => s.profile())).toBeNull();
     });
 
+    it('runs system work for one organization and returns its result', async () => {
+      const { ids, fixture } = world();
+      const t = await make(fixture);
+      expect(await t.forSystem({ orgId: ids.orgA, correlationId: randomUUID() }, async () => 'done')).toBe('done');
+    });
+
     it('stores a response once and replays it for the same key and request', async () => {
       const { ids, fixture } = world();
       const t = await make(fixture);

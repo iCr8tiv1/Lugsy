@@ -14,6 +14,18 @@ export const ApiConfig = z
     RATE_LIMIT_IP_PER_MINUTE: z.coerce.number().int().min(1).default(120),
     RATE_LIMIT_USER_PER_MINUTE: z.coerce.number().int().min(1).default(600),
     TRUST_PROXY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    NODE_ENV: z.string().default('development'),
+    /** 'stripe' in production; 'test' (no real money) for development. */
+    PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
+    STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
+    STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('whsec_local_development_only'),
+  })
+  .refine((e) => e.PAYMENTS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
+    message: 'The test payments provider cannot run in production; set PAYMENTS_PROVIDER=stripe',
+  })
+  .refine((e) => e.PAYMENTS_PROVIDER !== 'stripe' || (Boolean(e.STRIPE_SECRET_KEY) && Boolean(e.STRIPE_WEBHOOK_SECRET)), {
+    message: 'PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET',
   })
   .refine((e) => Boolean(e.AUTH_JWKS_URL) !== Boolean(e.AUTH_JWT_SECRET), {
     message: 'Set exactly one of AUTH_JWKS_URL or AUTH_JWT_SECRET',
