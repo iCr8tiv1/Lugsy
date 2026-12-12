@@ -29,9 +29,22 @@ create table if not exists public.lugsy_migrations (
 );
 alter table public.lugsy_migrations enable row level security;`;
 
+/**
+ * Connection options for the runner. With a CA (a PEM; literal \n escapes are fine) the server's
+ * certificate is checked and the URL's own TLS settings are dropped, because pg lets the URL win.
+ * The runner holds a session advisory lock, so it needs a direct or session-mode connection.
+ */
+export function runnerConnection(databaseUrl: string, sslCa?: string): pg.ClientConfig {
+  const ca = sslCa?.trim().replace(/\\n/g, '\n');
+  if (!ca) return { connectionString: databaseUrl, application_name: 'lugsy-migrate' };
+  const url = new URL(databaseUrl);
+  for (const p of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'sslcrl', 'ssl', 'uselibpqcompat']) url.searchParams.delete(p);
+  return { connectionString: url.toString(), application_name: 'lugsy-migrate', ssl: { ca, rejectUnauthorized: true } };
+}
+
 /** Applies pending migrations in order, each in its own transaction, under an advisory lock. */
-export async function migrate(databaseUrl: string, repoRoot: string, log: (line: string) => void): Promise<string[]> {
-  const client = new pg.Client({ connectionString: databaseUrl });
+export async function migrate(databaseUrl: string, repoRoot: string, log: (line: string) => void, options: { sslCa?: string | undefined } = {}): Promise<string[]> {
+  const client = new pg.Client(runnerConnection(databaseUrl, options.sslCa));
   await client.connect();
   try {
     await client.query('select pg_advisory_lock(728374615)'); // one runner at a time

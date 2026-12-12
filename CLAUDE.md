@@ -48,7 +48,14 @@ pnpm install
 pnpm check          # typecheck, lint, boundaries, boundary self-test, unit tests
 pnpm db:test        # fresh database, all migrations, SQL tests, every package's test:db suite (needs DATABASE_URL with PostGIS)
 pnpm contracts:generate   # after changing an endpoint; commit openapi.json
+pnpm build          # bundle apps/api and apps/workers into dist/main.mjs (what the images run)
 ```
+
+## Deploying
+
+Railway runs `apps/api` and `apps/workers` from their Dockerfiles; Supabase hosts Postgres. Settings,
+logins, migrations and checks are in `docs/deploy.md` (ADR 0025). Secrets are set in Railway and GitHub by a
+person, never in code.
 
 ## Writing an endpoint
 

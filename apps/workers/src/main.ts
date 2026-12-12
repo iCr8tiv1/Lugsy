@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { createPgWorkerDb } from '@lugsy/core';
+import { createPgWorkerDb, pgPoolOptions } from '@lugsy/core';
 import { loadConfig } from './config';
 import { createMonitor } from './monitor';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
@@ -9,11 +9,24 @@ import { sweepAbandonedBookings, sweepLateOrders, sweepPlanning } from './retent
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
 import { lateOrders, plansBuilt, purged } from './telemetry';
+import { startHealthServer, workerHealth } from './health';
 
-const config = loadConfig(process.env);
+// A bad setting stops start-up with one readable line listing every problem, not a stack trace.
+const config = (() => {
+  try {
+    return loadConfig(process.env);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  }
+})();
 // Throws on a production start with the test provider or missing Stripe keys, before anything runs.
 const consumers = buildConsumers({ payments: paymentsProviderFrom(config), distributors: distributorsFrom(config) });
-const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX });
+const pool = new pg.Pool(
+  pgPoolOptions({ url: config.DATABASE_URL, max: config.DB_POOL_MAX, sslCa: config.DATABASE_SSL_CA, applicationName: 'lugsy-workers' }),
+);
+// An idle client losing its connection (a database restart, a pooler recycle) must not crash the process.
+pool.on('error', (e) => console.error('[db] idle connection error:', e.message));
 const db = createPgWorkerDb(pool);
 const stop = new AbortController();
 
@@ -25,6 +38,11 @@ try {
   await pool.end();
   process.exit(1);
 }
+
+let lastRelayPassAt = Date.now();
+const health = config.PORT
+  ? startHealthServer(config.PORT, () => workerHealth(lastRelayPassAt, Date.now(), config.HEALTH_MAX_RELAY_AGE_SECONDS, config.LUGSY_RELEASE))
+  : null;
 
 const monitor = createMonitor(db, { now: () => Date.now(), warnOldestSeconds: config.BACKLOG_WARN_SECONDS, warn: (m) => console.warn(m) });
 
@@ -39,6 +57,7 @@ const relay = runLoop(
       random: () => Math.random(),
     });
     monitor.recordRelayPass();
+    lastRelayPassAt = Date.now();
     return { busy: r.claimed === config.RELAY_BATCH_SIZE };
   },
   config.RELAY_IDLE_MS,
@@ -79,10 +98,15 @@ const watch = runLoop(
   stop.signal,
 );
 
-console.warn(`LUGSY workers running: ${consumers.length} consumers, relay every ${config.RELAY_IDLE_MS} ms when idle`);
+const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0, 12)}` : '';
+console.warn(
+  `LUGSY workers running (${config.NODE_ENV}${release}): ${consumers.length} consumers, relay every ${config.RELAY_IDLE_MS} ms when idle` +
+    (health ? `, health on :${config.PORT}` : ''),
+);
 
 const shutdown = () => {
   stop.abort();
+  health?.close();
   void Promise.all([relay, retention, deadlinesLoop, watch])
     .then(() => pool.end())
     .finally(() => process.exit(0));

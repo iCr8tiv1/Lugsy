@@ -7,7 +7,7 @@ if (!url) {
   process.exit(1);
 }
 const root = resolve(import.meta.dirname, '../../..');
-migrate(url, root, (line) => console.warn(line)).catch((e: Error) => {
+migrate(url, root, (line) => console.warn(line), { sslCa: process.env.DATABASE_SSL_CA }).catch((e: Error) => {
   console.error(e.message);
   process.exit(1);
 });

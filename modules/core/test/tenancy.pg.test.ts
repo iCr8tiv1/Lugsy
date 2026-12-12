@@ -136,5 +136,13 @@ describe('postgres only', () => {
     it('can read nothing outside a tenant transaction', async () => {
       await expect(api.query('select count(*) from core.organizations')).rejects.toThrow(/permission denied/);
     });
+    it('logs in with its statement and idle-transaction limits, whatever connects it', async () => {
+      const { rows } = await api.query<{ statement: string; idle: string }>(
+        "select current_setting('statement_timeout') as statement, current_setting('idle_in_transaction_session_timeout') as idle",
+      );
+      expect(rows[0]).toEqual({ statement: '15s', idle: '1min' });
+      const workers = await owner.query<{ rolconfig: string[] }>("select rolconfig from pg_roles where rolname = 'lugsy_workers'");
+      expect(workers.rows[0]!.rolconfig).toEqual(expect.arrayContaining(['statement_timeout=60s', 'idle_in_transaction_session_timeout=120s']));
+    });
   });
 });

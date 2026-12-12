@@ -1,0 +1,128 @@
+# Deploying LUGSY
+
+LUGSY runs as two programs built from this repository (ADR 0025):
+
+| Service   | What it does                                              | Image                   | Public address | Health check                    |
+| --------- | --------------------------------------------------------- | ----------------------- | -------------- | ------------------------------- |
+| `api`     | The HTTP API every client uses                            | `apps/api/Dockerfile`     | yes            | `GET /health`                   |
+| `workers` | Event relay, consumers, sweeps, scheduled route planning  | `apps/workers/Dockerfile` | no             | `GET /health` on `$PORT` (503 when the relay stalls) |
+
+Both are built from the repository root. Each image is Node plus one bundled file (`pnpm build`
+writes `apps/<app>/dist/main.mjs`) and runs as the unprivileged `node` user. Railway passes the commit as
+a build argument, so `/health` and the start-up log show which build is running.
+
+Each environment (staging now, production later) is its own Railway project and its own Supabase project.
+Nothing is shared between them.
+
+## Order of a deploy
+
+1. A pull request merges to `main`.
+2. CI runs the checks and the fresh-database tests, then **Migrate staging database** applies pending
+   migrations (only once the `STAGING_MIGRATION_DATABASE_URL` secret exists; until then it is skipped
+   and migrations are applied by hand, see below).
+3. Railway, set to **Wait for CI**, builds and deploys both services once the workflow passes.
+4. Railway sends traffic to the new `api` only after `/health` answers; the old one drains.
+
+Migrations are expand → migrate → contract, so the code still running keeps working while the schema
+moves ahead of it.
+
+## Database logins
+
+The migrations create two login roles with no password: `lugsy_api` and `lugsy_workers`. They hold no
+privileges of their own and run under row-level security, and each program refuses to start as a
+superuser or as a role that bypasses it. Give each a long random password in the Supabase SQL editor
+(run as `postgres`):
+
+```sql
+alter role lugsy_api password '<a long random password>';
+alter role lugsy_workers password '<a different long random password>';
+```
+
+Connect through Supabase's **session pooler** (port 5432, reachable over IPv4). From the project's
+**Connect** dialog copy the "Session pooler" string, then swap in the role and password. The user name
+keeps the project ref after a dot:
+
+```
+postgresql://lugsy_api.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=no-verify
+```
+
+Percent-encode any `@ : / ? #` in a password.
+
+Each login carries its own limits (migration 0025), so they hold through any pooler. `lugsy_api` statements
+stop after 15 s and an idle open transaction after 60 s. `lugsy_workers` get 60 s and 120 s.
+
+### TLS
+
+Outside local development every connection must be encrypted, and the program will not start otherwise.
+
+- **Staging** may use `sslmode=no-verify`: the connection is encrypted, but the server's certificate
+  isn't checked.
+- **Production** must check the certificate. Download the project's CA from Supabase (Database settings →
+  SSL configuration), put the PEM in `DATABASE_SSL_CA` (literal `\n` escapes are fine), and drop `sslmode`
+  from the URL. With a CA set, the URL's own TLS settings are ignored.
+
+## Settings
+
+Values marked *secret* are set by a person in Railway, never in code or chat. The rest are set when the
+project is set up.
+
+### Shared (Railway shared variables, referenced by both services)
+
+| Variable                       | Value                                                | Notes                                                       |
+| ------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------- |
+| `TEST_PAYMENTS_WEBHOOK_SECRET` | *secret*, 32+ random characters                      | Staging only (test payments). The built-in default is refused on any deployment |
+| `DATABASE_SSL_CA`              | the Supabase CA PEM                                  | Optional in staging, required in production                 |
+
+### `api`
+
+| Variable           | Staging value                                                          |
+| ------------------ | ---------------------------------------------------------------------- |
+| `DATABASE_URL`     | *secret*: session-pooler URL for `lugsy_api`                           |
+| `NODE_ENV`         | `staging`                                                              |
+| `AUTH_ISSUER`      | `https://<project-ref>.supabase.co/auth/v1`                            |
+| `AUTH_JWKS_URL`    | `https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json`      |
+| `TRUST_PROXY`      | `true` (Railway's edge sets `X-Forwarded-For`)                         |
+| `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) in production |
+
+`PORT` is set by Railway. Optional tuning: `DB_POOL_MAX` (10) and the `RATE_LIMIT_*` settings in `apps/api/src/config.ts`.
+
+### `workers`
+
+| Variable            | Staging value                                         |
+| ------------------- | ----------------------------------------------------- |
+| `DATABASE_URL`      | *secret*: session-pooler URL for `lugsy_workers`      |
+| `NODE_ENV`          | `staging`                                             |
+| `PAYMENTS_PROVIDER` | same as the API (refunds go to the processor that took the payment) |
+
+`PORT` is set by Railway and turns on the health server. Optional tuning: `DB_POOL_MAX` (5),
+`HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
+`apps/workers/src/config.ts`.
+
+The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it
+gets production's rules (Stripe and a checked certificate) and refuses to start rather than running loose.
+
+## Migrations
+
+**Automatic** (recommended): in GitHub → Settings → Environments → `staging`, add the secret
+`STAGING_MIGRATION_DATABASE_URL`. Use the session-pooler URL for the `postgres` role, since GitHub's
+runners have no IPv6. To check the certificate, also add the variable `STAGING_DATABASE_SSL_CA`. The
+runner holds a session advisory lock, so it can't use the transaction pooler (port 6543).
+
+**By hand**: run `DATABASE_URL=<postgres URL> pnpm db:migrate`, or apply a file through the Supabase SQL
+editor and record its name and sha256 in `public.lugsy_migrations`. The runner checks recorded checksums,
+so either way stays consistent.
+
+## Checking a deploy
+
+- `GET https://<api-domain>/health` → `{"status":"ok","release":"<commit>"}`
+- The workers' log shows `LUGSY workers running (staging, release <commit>) ... health on :<port>`.
+- A start-up that fails prints one line listing every bad setting, then exits. Fix the variable and Railway
+  redeploys.
+
+## Local development
+
+```
+cp .env.example .env
+pnpm build                                # bundles apps/api and apps/workers
+DATABASE_URL=... pnpm --filter @lugsy/api start
+```

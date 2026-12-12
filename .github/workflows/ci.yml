@@ -7,7 +7,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull-request runs are cancelled; runs on main finish, so a migration is never cut off.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TURBO_TELEMETRY_DISABLED: 1
@@ -79,3 +80,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Dependency audit (high and critical)
         run: pnpm audit --audit-level high
+
+  # Runs only on main, after the checks and the fresh-database tests pass. Railway waits for this whole
+  # workflow ("Wait for CI"), so the schema is migrated before new code deploys. Migrations are
+  # expand -> migrate -> contract, so the code still running keeps working against the new schema.
+  migrate-staging:
+    name: Migrate staging database
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks, database]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: migrate-staging
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply pending migrations
+        env:
+          # A session-mode (port 5432) or direct connection as the migration owner; see docs/deploy.md.
+          DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+          DATABASE_SSL_CA: ${{ vars.STAGING_DATABASE_SSL_CA }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=Staging migrations skipped::Set the STAGING_MIGRATION_DATABASE_URL secret on the staging environment to apply migrations automatically."
+            exit 0
+          fi
+          pnpm db:migrate

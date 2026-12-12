@@ -18,4 +18,6 @@ export interface ApiDeps {
   /** Read the client address from X-Forwarded-For. Only behind a proxy that sets it. */
   trustProxy: boolean;
   now: () => number;
+  /** The build being run, reported by /health. */
+  release?: string | undefined;
 }

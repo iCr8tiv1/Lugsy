@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { databaseTlsProblem, isDeployed } from '@lugsy/core';
+
+const LOCAL_TEST_WEBHOOK_SECRET = 'whsec_local_development_only';
 
 /** Runtime settings, read once from the environment at start-up. Secrets come only from here. */
 export const ApiConfig = z
@@ -7,6 +10,10 @@ export const ApiConfig = z
     /** Must log in as lugsy_api. The API refuses superuser or RLS-bypassing logins. */
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+    /** PEM of the database server's CA; when set its certificate is checked. Literal \n escapes are fine. */
+    DATABASE_SSL_CA: z.string().optional(),
+    /** The build being run (a commit id); reported by /health so a deploy can be confirmed. */
+    LUGSY_RELEASE: z.string().max(64).optional(),
     AUTH_ISSUER: z.url(),
     AUTH_AUDIENCE: z.string().min(1).default('authenticated'),
     AUTH_JWKS_URL: z.url().optional(),
@@ -23,7 +30,7 @@ export const ApiConfig = z
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
     STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
     STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
-    TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('whsec_local_development_only'),
+    TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default(LOCAL_TEST_WEBHOOK_SECRET),
   })
   .refine((e) => e.PAYMENTS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
     message: 'The test payments provider cannot run in production; set PAYMENTS_PROVIDER=stripe',
@@ -33,6 +40,14 @@ export const ApiConfig = z
   })
   .refine((e) => Boolean(e.AUTH_JWKS_URL) !== Boolean(e.AUTH_JWT_SECRET), {
     message: 'Set exactly one of AUTH_JWKS_URL or AUTH_JWT_SECRET',
+  })
+  .superRefine((e, ctx) => {
+    const tls = databaseTlsProblem(e.NODE_ENV, e.DATABASE_URL, e.DATABASE_SSL_CA);
+    if (tls) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: tls });
+    // The default secret is public (it is in the source), so anyone could sign test webhooks on a deployment.
+    if (isDeployed(e.NODE_ENV) && e.PAYMENTS_PROVIDER === 'test' && e.TEST_PAYMENTS_WEBHOOK_SECRET === LOCAL_TEST_WEBHOOK_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['TEST_PAYMENTS_WEBHOOK_SECRET'], message: 'A deployment using the test payments provider needs its own TEST_PAYMENTS_WEBHOOK_SECRET' });
+    }
   });
 export type ApiConfig = z.infer<typeof ApiConfig>;
 
