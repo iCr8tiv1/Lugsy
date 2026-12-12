@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Customer, CustomerDetail, CustomerPage, ProblemDetails } from '@lugsy/contracts';
+import { Customer, CustomerDetail, CustomerPage, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { fixture, headers, ids, makeTestApp } from './harness';
@@ -166,5 +166,50 @@ describe('customers through the API', () => {
     const res = await send('GET', '/v1/customers?search=ab', 'owner', ids.fleet);
     expect(res.status).toBe(422);
     expect(ProblemDetails.parse(await res.json()).detail).toContain('at least 3');
+  });
+});
+
+describe('price lists and quotes through the API', () => {
+  const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
+
+  it('publishes a price list, quotes with it, and accepts the quote once', async () => {
+    const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', ids.fleet, { rules }, 'price-000001')).json());
+    expect(draft).toMatchObject({ status: 'draft', rules: { quoteValidDays: 14 } });
+    const published = await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', ids.fleet, { version: draft.version }, 'price-000002');
+    expect(RuleSetVersion.parse(await published.json()).status).toBe('published');
+    const list = RuleSetVersionList.parse(await (await send('GET', '/v1/service-studio/rule-sets', 'owner', ids.fleet)).json());
+    expect(list.publishedId).toBe(draft.id);
+
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Quote Through Api' }, 'quote-000001')).json());
+    const created = await send('POST', '/v1/quotes', 'owner', ids.fleet, { customerId: c.id, tire: { description: 'Continental TrueContact 205/55R16', unitPriceCents: 14800 }, tireCount: 4 }, 'quote-000002');
+    expect(created.status).toBe(201);
+    const q = Quote.parse(await created.json());
+    expect(q.totalCents).toBe(82784);
+    expect(q.pricedWith.ruleSetId).toBe(draft.id);
+
+    const accept = await send('POST', `/v1/quotes/${q.id}/accept`, 'owner', ids.fleet, { version: 1 }, 'quote-000003');
+    expect(Quote.parse(await accept.json()).status).toBe('accepted');
+    const again = await send('POST', `/v1/quotes/${q.id}/accept`, 'owner', ids.fleet, { version: 2 }, 'quote-000004');
+    expect(again.status).toBe(409);
+    expect(await codeOf(again)).toBe('quote.accepted');
+
+    // A technician can read the quote for the job but cannot price or publish.
+    expect((await send('GET', `/v1/quotes/${q.id}`, 'tech', ids.fleet)).status).toBe(200);
+    expect(await codeOf(await send('POST', '/v1/quotes', 'tech', ids.fleet, { customerId: c.id, tire: { description: 'x tire', unitPriceCents: 1 }, tireCount: 1 }, 'quote-000005'))).toBe('auth.permission_denied');
+    expect(await codeOf(await send('POST', '/v1/service-studio/rule-sets', 'tech', ids.fleet, { rules }, 'price-000003'))).toBe('auth.permission_denied');
+  });
+
+  it('refuses to change a published price list', async () => {
+    const list = RuleSetVersionList.parse(await (await send('GET', '/v1/service-studio/rule-sets', 'owner', ids.fleet)).json());
+    const res = await send('PATCH', `/v1/service-studio/rule-sets/${list.publishedId}`, 'owner', ids.fleet, { version: 2, rules }, 'price-000004');
+    expect(res.status).toBe(409);
+    expect(await codeOf(res)).toBe('pricing.not_draft');
+  });
+
+  it('explains that a price list must be published before quoting', async () => {
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.solo, { name: 'Solo Quote' }, 'solo-quote-01')).json());
+    const res = await send('POST', '/v1/quotes', 'owner', ids.solo, { customerId: c.id, tire: { description: 'Some tire', unitPriceCents: 9000 }, tireCount: 2 }, 'solo-quote-02');
+    expect(res.status).toBe(409);
+    expect(await codeOf(res)).toBe('pricing.no_published_price_list');
   });
 });
