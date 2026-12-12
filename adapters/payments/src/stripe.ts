@@ -1,9 +1,9 @@
 import { verify } from './signature';
-import type { AccountStatus, CreatedPayment, CreatePaymentInput, PaymentsProvider, ProviderEvent, RefundInput, RefundOutcome } from './types';
+import type { AccountStatus, CardSetup, CardSetupState, CreatedPayment, CreatePaymentInput, PaymentsProvider, ProviderEvent, RefundInput, RefundOutcome, SetupCardInput } from './types';
 
 /** A refusal from the provider (bad request, declined, auth). `code` is the provider's error code. */
 export class ProviderError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly detail: Record<string, unknown> = {}) {
     super(message);
     this.name = 'ProviderError';
   }
@@ -64,6 +64,12 @@ export function parseStripeEvent(raw: string): ProviderEvent | null {
       if (status === 'failed' || status === 'canceled') return { kind: 'refund_failed', eventId, orgId, lugsyId: str(metadata.lugsy_refund_id), accountRef, providerRef: ref, failureCode: str(o.failure_reason) };
       return { kind: 'ignored', eventId, type };
     }
+    case 'setup_intent.succeeded':
+      return { kind: 'card_saved', eventId, orgId, lugsyId: str(metadata.lugsy_setup_id), accountRef, providerRef: ref, paymentMethodRef: str(o.payment_method) };
+    case 'setup_intent.setup_failed': {
+      const err = (o.last_setup_error ?? {}) as Obj;
+      return { kind: 'card_setup_failed', eventId, orgId, lugsyId: str(metadata.lugsy_setup_id), accountRef, providerRef: ref, failureCode: str(err.decline_code) ?? str(err.code) };
+    }
     default:
       return { kind: 'ignored', eventId, type };
   }
@@ -73,6 +79,13 @@ export function parseStripeEvent(raw: string): ProviderEvent | null {
  * Stripe over its REST API. Charges are direct charges on the organization's connected account
  * (Stripe Connect, ADR 0012), so money settles with the organization, not with LUGSY.
  */
+function created(pi: Obj, declineCode: string | null): CreatedPayment {
+  const providerRef = str(pi.id);
+  const clientSecret = str(pi.client_secret);
+  if (!providerRef || !clientSecret) throw new ProviderError(502, 'malformed_response', 'Stripe returned no payment intent id or client secret');
+  return declineCode ? { providerRef, clientSecret, declineCode } : { providerRef, clientSecret };
+}
+
 export function createStripeProvider(options: StripeOptions): PaymentsProvider {
   const doFetch: Fetch = options.fetch ?? ((url, init) => fetch(url, init));
   const base = options.baseUrl ?? 'https://api.stripe.com';
@@ -86,7 +99,7 @@ export function createStripeProvider(options: StripeOptions): PaymentsProvider {
     const json = (await res.json().catch(() => ({}))) as Obj;
     if (res.status >= 400) {
       const err = (json.error ?? {}) as Obj;
-      throw new ProviderError(res.status, str(err.code) ?? str(err.type) ?? 'provider_error', str(err.message) ?? `Stripe answered ${res.status}`);
+      throw new ProviderError(res.status, str(err.code) ?? str(err.type) ?? 'provider_error', str(err.message) ?? `Stripe answered ${res.status}`, err);
     }
     return json;
   }
@@ -95,22 +108,93 @@ export function createStripeProvider(options: StripeOptions): PaymentsProvider {
     key: 'stripe',
 
     async createPayment(input: CreatePaymentInput): Promise<CreatedPayment> {
+      const metadata = {
+        'metadata[lugsy_payment_id]': input.paymentId,
+        'metadata[lugsy_org_id]': input.orgId,
+        'metadata[lugsy_job_id]': input.jobId,
+      };
+      if (input.savedCard) {
+        // Charge the card saved at booking, with the customer not present. A decline answers 402 with
+        // the payment intent attached; it stays open, so the customer can pay on site with its secret.
+        try {
+          const pi = await call('POST', '/v1/payment_intents', {
+            idempotencyKey: `lugsy_payment_${input.paymentId}_saved`,
+            account: input.accountRef,
+            body: {
+              amount: input.amountCents,
+              currency: input.currency.toLowerCase(),
+              customer: input.savedCard.customerRef,
+              payment_method: input.savedCard.paymentMethodRef,
+              off_session: 'true',
+              confirm: 'true',
+              'automatic_payment_methods[enabled]': 'true',
+              'automatic_payment_methods[allow_redirects]': 'never',
+              ...metadata,
+            },
+          });
+          return created(pi, null);
+        } catch (e) {
+          const pi = e instanceof ProviderError ? (e.detail.payment_intent as Obj | undefined) : undefined;
+          if (e instanceof ProviderError && e.status === 402 && pi) return created(pi, str(e.detail.decline_code) ?? e.code);
+          throw e;
+        }
+      }
       const pi = await call('POST', '/v1/payment_intents', {
         idempotencyKey: `lugsy_payment_${input.paymentId}`,
         account: input.accountRef,
+        body: { amount: input.amountCents, currency: input.currency.toLowerCase(), 'automatic_payment_methods[enabled]': 'true', ...metadata },
+      });
+      return created(pi, null);
+    },
+
+    async paymentSecret(providerRef: string, accountRef: string): Promise<string> {
+      const pi = await call('GET', `/v1/payment_intents/${encodeURIComponent(providerRef)}`, { account: accountRef });
+      return created(pi, null).clientSecret;
+    },
+
+    async setupCard(input: SetupCardInput): Promise<CardSetup> {
+      // The provider's customer carries no name, email or phone: LUGSY keeps those, under its own erasure rules.
+      const customer = await call('POST', '/v1/customers', {
+        idempotencyKey: `lugsy_customer_${input.setupId}`,
+        account: input.accountRef,
+        body: { 'metadata[lugsy_org_id]': input.orgId, 'metadata[lugsy_setup_id]': input.setupId },
+      });
+      const customerRef = str(customer.id);
+      if (!customerRef) throw new ProviderError(502, 'malformed_response', 'Stripe returned no customer id');
+      const si = await call('POST', '/v1/setup_intents', {
+        idempotencyKey: `lugsy_setup_${input.setupId}`,
+        account: input.accountRef,
         body: {
-          amount: input.amountCents,
-          currency: input.currency.toLowerCase(),
+          customer: customerRef,
+          usage: 'off_session',
           'automatic_payment_methods[enabled]': 'true',
-          'metadata[lugsy_payment_id]': input.paymentId,
+          'automatic_payment_methods[allow_redirects]': 'never',
+          'metadata[lugsy_setup_id]': input.setupId,
           'metadata[lugsy_org_id]': input.orgId,
-          'metadata[lugsy_job_id]': input.jobId,
+          'metadata[lugsy_booking_id]': input.bookingId,
         },
       });
-      const providerRef = str(pi.id);
-      const clientSecret = str(pi.client_secret);
-      if (!providerRef || !clientSecret) throw new ProviderError(502, 'malformed_response', 'Stripe returned no payment intent id or client secret');
-      return { providerRef, clientSecret };
+      const setupRef = str(si.id);
+      const clientSecret = str(si.client_secret);
+      if (!setupRef || !clientSecret) throw new ProviderError(502, 'malformed_response', 'Stripe returned no setup intent id or client secret');
+      return { setupRef, customerRef, clientSecret };
+    },
+
+    async cardSetupSecret(setupRef: string, accountRef: string): Promise<string> {
+      const si = await call('GET', `/v1/setup_intents/${encodeURIComponent(setupRef)}`, { account: accountRef });
+      const secret = str(si.client_secret);
+      if (!secret) throw new ProviderError(502, 'malformed_response', 'Stripe returned no setup intent client secret');
+      return secret;
+    },
+
+    async cardSetupStatus(setupRef: string, accountRef: string): Promise<CardSetupState> {
+      const si = await call('GET', `/v1/setup_intents/${encodeURIComponent(setupRef)}`, { account: accountRef });
+      const status = str(si.status);
+      const paymentMethodRef = str(si.payment_method);
+      if (status === 'succeeded') return { status: 'succeeded', paymentMethodRef };
+      if (status === 'processing') return { status: 'processing', paymentMethodRef };
+      if (status === 'canceled') return { status: 'canceled', paymentMethodRef: null };
+      return { status: 'incomplete', paymentMethodRef: null };
     },
 
     async refund(input: RefundInput): Promise<RefundOutcome> {

@@ -4,8 +4,9 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
+import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
 import { signWebhook } from '@lugsy/payments-adapter';
 import { seedFixture } from '@lugsy/core/testing';
 import { TEST_WEBHOOK_SECRET, fixture, headers, ids, makeTestApp } from './harness';
@@ -16,7 +17,7 @@ const owner = new pg.Pool({ connectionString: url, max: 6 });
 afterAll(() => owner.end());
 beforeAll(() => seedFixture(owner, fixture));
 
-const { app, payments, clock } = makeTestApp({ tenancy: createPgTenancy(owner, { allowPrivilegedLogin: true }), limits: { ipPerMinute: 10_000, userPerMinute: 10_000 } });
+const { app, payments, clock } = makeTestApp({ tenancy: createPgTenancy(owner, { allowPrivilegedLogin: true }), limits: { ipPerMinute: 10_000, userPerMinute: 10_000, bookingsPerMinute: 10_000 } });
 
 type Who = 'owner' | 'tech' | 'stranger';
 const send = (method: string, path: string, who: Who, orgId: string, body?: unknown, key?: string) =>
@@ -342,5 +343,195 @@ describe('payments through the API', () => {
     expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'refund.requested' and aggregate_id = $2", [ids.fleet, refund?.id])).toBe(1);
     expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/payments`, 'owner', ids.solo))).toBe('job.not_found');
     expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/ledger`, 'owner', ids.solo))).toBe('job.not_found');
+  });
+});
+
+describe('online booking', () => {
+  const org = '0190a000-0000-7000-8000-0000000000f5';
+  const zone = 'America/New_York';
+  const slug = 'echo-tires';
+  const pub = (method: string, path: string, body?: unknown, key?: string) =>
+    app.request(path, { method, headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const base = `/v1/public/booking/${slug}`;
+  let day = '';
+  let grid: Array<{ start: number; end: number }> = [];
+  const win = (i: number) => ({ start: new Date(grid[i]?.start ?? 0).toISOString(), end: new Date(grid[i]?.end ?? 0).toISOString() });
+  let offer: TireOffer;
+  let total = 0;
+  const contact = { name: 'Riley Online', phone: '+16175550199', email: 'riley@example.test' };
+  const vehicle = { year: 2021, make: 'Toyota', model: 'RAV4', tireSize: '225/65R17' };
+  const location = { address, lat: 42.35, lng: -71.05, siteNotes: 'Driveway' };
+  const booking = (i: number, extra: Record<string, unknown> = {}) => ({ offerId: offer.id, tireCount: 4, vehicle, location, window: win(i), contact, quotedTotalCents: total, ...extra });
+  const setupRefOf = async (bookingId: string) => {
+    const r = await owner.query<{ setup_ref: string }>('select s.setup_ref from money.card_setups s join booking.online_bookings b on b.card_setup_id = s.id where b.id = $1', [bookingId]);
+    return r.rows[0]?.setup_ref ?? '';
+  };
+
+  beforeAll(async () => {
+    await seedFixture(owner, {
+      users: [],
+      organizations: [{ id: org, name: 'Echo Online Tires', kind: 'fleet_operator', planKey: 'fleet' }],
+      memberships: [{ orgId: org, userId: ids.owner, roleKeys: ['owner'] }, { orgId: org, userId: ids.tech, roleKeys: ['technician'] }],
+    });
+    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, quoteValidDays: 14 };
+    const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', org, { rules }, 'ob-rules-01')).json());
+    expect((await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', org, { version: draft.version }, 'ob-rules-02')).status).toBe(200);
+    expect((await send('PUT', '/v1/payments/account', 'owner', org, { accountRef: 'acct_test_enabled' }, 'ob-acct-001')).status).toBe(200);
+    // A day three weeks out, and the tech on shift 8:00–16:00 local: four two-hour windows.
+    day = localDay(Date.now() + 21 * 86_400_000, zone);
+    grid = windowGrid(day, 1, 120, zone).slice(4, 8);
+    const shift = await send('POST', '/v1/shifts', 'owner', org, { userId: ids.tech, start: win(0).start, end: win(3).end }, 'ob-shift-01');
+    expect(shift.status).toBe(201);
+  });
+
+  it('lets the owner set up the page and the tires it sells', async () => {
+    const settings = { slug, enabled: true, windowMinutes: 120, leadMinutes: 240, horizonDays: 30, jobsPerWindow: 1, holdMinutes: 15 };
+    expect((await send('PUT', '/v1/booking-page', 'tech', org, settings, 'ob-page-000')).status).toBe(403);
+    const page = BookingPage.parse(await (await send('PUT', '/v1/booking-page', 'owner', org, settings, 'ob-page-001')).json());
+    expect(page).toMatchObject({ slug, enabled: true, version: 1 });
+    expect(await codeOf(await send('PUT', '/v1/booking-page', 'owner', org, settings, 'ob-page-002'))).toBe('booking.page_version_required');
+    expect(await codeOf(await send('PUT', '/v1/booking-page', 'owner', ids.solo, settings, 'ob-page-003'))).toBe('booking.page_slug_taken');
+    expect((await send('PUT', '/v1/booking-page', 'owner', ids.solo, { ...settings, slug: 'admin' }, 'ob-page-004')).status).toBe(422);
+
+    offer = TireOffer.parse(await (await send('POST', '/v1/tire-offers', 'owner', org, { brand: 'Michelin', model: 'Defender2', size: 'P225/65R17', season: 'all_season', unitPriceCents: 16000 }, 'ob-offer-01')).json());
+    expect(offer).toMatchObject({ size: '225/65R17', currency: 'USD', active: true });
+    const retired = TireOffer.parse(await (await send('POST', '/v1/tire-offers', 'owner', org, { brand: 'Old', model: 'Stock', size: '225/65R17', season: 'winter', unitPriceCents: 9000 }, 'ob-offer-02')).json());
+    expect((await send('PATCH', `/v1/tire-offers/${retired.id}`, 'owner', org, { version: retired.version, active: false }, 'ob-offer-03')).status).toBe(200);
+    expect(await codeOf(await send('PATCH', `/v1/tire-offers/${retired.id}`, 'owner', org, { version: retired.version, unitPriceCents: 9500 }, 'ob-offer-04'))).toBe('tire.offer_version_conflict');
+  });
+
+  it('shows the page, priced tires and open windows to anyone, and nothing for an unknown address', async () => {
+    expect(BookingSite.parse(await (await pub('GET', base)).json())).toMatchObject({ name: 'Echo Online Tires', accepting: true, timeZone: zone, windowMinutes: 120 });
+    expect(await codeOf(await pub('GET', '/v1/public/booking/nobody-here'))).toBe('booking.page_not_found');
+
+    const offers = BookingOffers.parse(await (await pub('GET', `${base}/offers?size=225/65R17&count=4`)).json());
+    expect(offers.items.map((o) => o.offerId)).toEqual([offer.id]); // the retired offer is not shown
+    const [priced] = offers.items;
+    expect(priced?.lines.find((l) => l.kind === 'tire')).toMatchObject({ description: 'Michelin Defender2 225/65R17', quantity: 4, totalCents: 64000 });
+    expect(priced?.totalCents).toBe(priced?.lines.reduce((s2, l) => s2 + l.totalCents, 0));
+    total = priced?.totalCents ?? 0;
+
+    const windows = BookingWindows.parse(await (await pub('GET', `${base}/windows?size=225/65R17&from=${day}&days=1`)).json());
+    expect(windows.windows).toEqual([0, 1, 2, 3].map(win));
+    const big = BookingWindows.parse(await (await pub('GET', `${base}/windows?from=${nextDay(day)}&days=1`)).json());
+    expect(big.windows).toEqual([]); // nobody is on shift that day
+  });
+
+  it('holds a window, books it once the card is saved (by webhook), and never double-books the window', async () => {
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { quotedTotalCents: total - 1 }), 'ob-book-000'))).toBe('booking.price_changed');
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { vehicle: { ...vehicle, tireSize: '235/55R18' } }), 'ob-book-001'))).toBe('booking.size_mismatch');
+    const offGrid = { start: new Date((grid[0]?.start ?? 0) + 1_800_000).toISOString(), end: new Date((grid[0]?.end ?? 0) + 1_800_000).toISOString() };
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { window: offGrid }), 'ob-book-002'))).toBe('booking.window_not_offered');
+    expect((await pub('POST', `${base}/bookings`, booking(0))).status).toBe(400); // no Idempotency-Key
+
+    const res = await pub('POST', `${base}/bookings`, booking(0), 'ob-book-003');
+    expect(res.status).toBe(201);
+    const created = CreatedOnlineBooking.parse(await res.json());
+    expect(created).toMatchObject({ status: 'awaiting_card', totalCents: total, window: win(0) });
+    expect(created.cardSetup?.clientSecret).toMatch(/^test_seti_/);
+    const again = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(0), 'ob-book-003')).json());
+    expect([again.id, again.cardSetup?.clientSecret]).toEqual([created.id, created.cardSetup?.clientSecret]);
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(1), 'ob-book-003'))).toBe('request.idempotency_key_reused');
+
+    // The held window is gone for everyone else.
+    expect(BookingWindows.parse(await (await pub('GET', `${base}/windows?from=${day}&days=1`)).json()).windows).toEqual([1, 2, 3].map(win));
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { contact: { ...contact, phone: '+16175550100' } }), 'ob-book-004'))).toBe('booking.window_unavailable');
+    expect(await codeOf(await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-001'))).toBe('booking.card_incomplete');
+
+    const hook = payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now);
+    const delivered = await app.request('/webhooks/payments', { method: 'POST', headers: { 'content-type': 'application/json', ...hook.headers }, body: hook.rawBody });
+    expect([delivered.status, ((await delivered.json()) as { result: string }).result]).toEqual([200, 'applied']);
+
+    const status = OnlineBooking.parse(await (await pub('GET', `${base}/bookings/${created.id}`)).json());
+    expect(status).toMatchObject({ status: 'confirmed', failureCode: null });
+    expect(OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-002')).json()).status).toBe('confirmed');
+
+    const row = (await owner.query('select details, customer_id, job_id from booking.online_bookings where id = $1', [created.id])).rows[0];
+    expect(row?.details).toBeNull(); // the contact details now live only in the customer record
+    const job = Job.parse(await (await send('GET', `/v1/jobs/${row?.job_id}`, 'owner', org)).json());
+    expect(job).toMatchObject({ status: 'booked', totalCents: total, window: win(0) });
+    const customer = CustomerDetail.parse(await (await send('GET', `/v1/customers/${row?.customer_id}`, 'owner', org)).json());
+    expect([customer.phone, customer.vehicles[0]?.frontTireSize, customer.locations[0]?.siteNotes]).toEqual([contact.phone, '225/65R17', 'Driveway']);
+    expect(await count("select count(*)::int n from money.card_setups where job_id = $1 and status = 'saved'", [row?.job_id])).toBe(1);
+    expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type in ('booking.requested', 'booking.confirmed', 'card.saved') and actor_kind = 'system'", [org])).toBe(3);
+  });
+
+  it('books from the confirm call when the webhook has not arrived, and charges the saved card after the install', async () => {
+    const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(1, { contact: { ...contact, phone: '+16175550111' } }), 'ob-book-010')).json());
+    payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now); // the provider knows; the webhook is not delivered
+    expect(OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-010')).json()).status).toBe('confirmed');
+
+    const jobId = (await owner.query<{ job_id: string }>('select job_id from booking.online_bookings where id = $1', [created.id])).rows[0]?.job_id ?? '';
+    let job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/assign`, 'owner', org, { version: 2, userId: ids.tech }, 'ob-job-001')).json());
+    for (const [i, to] of (['en_route', 'on_site', 'installed'] as const).entries()) {
+      job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/transitions`, 'tech', org, { to, version: job.version }, `ob-job-t${i}`)).json());
+    }
+    const paid = CreatePaymentResponse.parse(await (await send('POST', `/v1/jobs/${jobId}/payments`, 'tech', org, undefined, 'ob-pay-001')).json());
+    expect(paid.payment).toMatchObject({ status: 'pending', failureCode: null, amountCents: total });
+    expect(await count('select count(*)::int n from money.payments where id = $1 and card_setup_id is not null', [paid.payment.id])).toBe(1);
+    const again = CreatePaymentResponse.parse(await (await send('POST', `/v1/jobs/${jobId}/payments`, 'tech', org, undefined, 'ob-pay-002')).json());
+    expect([again.payment.id, again.clientSecret]).toEqual([paid.payment.id, paid.clientSecret]);
+    const ref = `test_pi_${paid.payment.id.replace(/-/g, '')}_saved`;
+    const hook = payments.paymentWebhook(ref, 'succeeded', clock.now);
+    expect((await app.request('/webhooks/payments', { method: 'POST', headers: { 'content-type': 'application/json', ...hook.headers }, body: hook.rawBody })).status).toBe(200);
+    expect(Job.parse(await (await send('GET', `/v1/jobs/${jobId}`, 'owner', org)).json()).status).toBe('paid');
+  });
+
+  it('leaves a declined saved card open for payment on site', async () => {
+    const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(2, { contact: { ...contact, phone: '+16175550122' } }), 'ob-book-020')).json());
+    payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now);
+    await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-020');
+    const jobId = (await owner.query<{ job_id: string }>('select job_id from booking.online_bookings where id = $1', [created.id])).rows[0]?.job_id ?? '';
+    let job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/assign`, 'owner', org, { version: 2, userId: ids.tech }, 'ob-job-020')).json());
+    for (const [i, to] of (['en_route', 'on_site', 'installed'] as const).entries()) {
+      job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/transitions`, 'tech', org, { to, version: job.version }, `ob-job-2${i}`)).json());
+    }
+    payments.setSavedCardOutcome('declined');
+    const declined = CreatePaymentResponse.parse(await (await send('POST', `/v1/jobs/${jobId}/payments`, 'tech', org, undefined, 'ob-pay-020')).json());
+    payments.setSavedCardOutcome('succeeded');
+    expect(declined.payment).toMatchObject({ status: 'pending', failureCode: 'card_declined' });
+    expect(declined.clientSecret).toMatch(/_secret_test$/);
+  });
+
+  it('fails a booking whose hold lapsed and whose window someone else took, and forgets its card', async () => {
+    const first = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(3, { contact: { ...contact, phone: '+16175550133' } }), 'ob-book-030')).json());
+    await owner.query("update dispatch.holds set created_at = now() - interval '1 hour', expires_at = now() - interval '1 minute' where id = (select hold_id from booking.online_bookings where id = $1)", [first.id]);
+    const second = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(3, { contact: { ...contact, phone: '+16175550144' } }), 'ob-book-031')).json());
+    expect(second.status).toBe('awaiting_card');
+    payments.completeSetup(await setupRefOf(first.id), 'succeeded', clock.now);
+    const late = OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${first.id}/confirm`, undefined, 'ob-conf-030')).json());
+    expect(late).toMatchObject({ status: 'failed', failureCode: 'window_taken' });
+    expect((await owner.query('select details from booking.online_bookings where id = $1', [first.id])).rows[0]?.details).toBeNull();
+    expect(await count("select count(*)::int n from money.card_setups s join booking.online_bookings b on b.card_setup_id = s.id where b.id = $1 and s.status = 'removed' and s.payment_method_ref is null", [first.id])).toBe(1);
+    // 8–10 is booked and 14–16 held. The jobs in 10–12 and 12–14 are already done (paid, installed), so
+    // their windows have room again.
+    expect(BookingWindows.parse(await (await pub('GET', `${base}/windows?from=${day}&days=1`)).json()).windows).toEqual([1, 2].map(win));
+  });
+
+  it('refuses addresses outside a drawn service area, and fails a booking whose price list changed before it was confirmed', async () => {
+    // A small square around downtown Boston; the booking address (42.35, -71.05) is inside it, Worcester is not.
+    await owner.query(
+      `insert into core.zones (org_id, name, area) values ($1, 'Downtown',
+         extensions.st_geogfromtext('MULTIPOLYGON(((-71.10 42.30, -71.00 42.30, -71.00 42.40, -71.10 42.40, -71.10 42.30)))'))`,
+      [org],
+    );
+    const far = { ...location, lat: 42.26, lng: -71.80 };
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(1, { location: far, contact: { ...contact, phone: '+16175550155' } }), 'ob-book-040'))).toBe('booking.out_of_area');
+
+    const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(1, { contact: { ...contact, phone: '+16175550166' } }), 'ob-book-041')).json());
+    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 3900, taxBasisPoints: 700, quoteValidDays: 14 };
+    const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', org, { rules }, 'ob-rules-03')).json());
+    expect((await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', org, { version: draft.version }, 'ob-rules-04')).status).toBe(200);
+    payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now);
+    const outcome = OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-041')).json());
+    expect(outcome).toMatchObject({ status: 'failed', failureCode: 'price_changed' });
+    expect(await count('select count(*)::int n from jobs.jobs where org_id = $1 and total_cents <> $2', [org, total])).toBe(0);
+  });
+
+  it('keeps another organization out of the bookings, and a disabled page answers like a missing one', async () => {
+    expect((await send('GET', '/v1/booking-page', 'owner', ids.solo)).status).toBe(404);
+    const page = BookingPage.parse(await (await send('GET', '/v1/booking-page', 'owner', org)).json());
+    expect((await send('PUT', '/v1/booking-page', 'owner', org, { ...page, enabled: false }, 'ob-page-010')).status).toBe(200);
+    expect(await codeOf(await pub('GET', base))).toBe('booking.page_not_found');
   });
 });

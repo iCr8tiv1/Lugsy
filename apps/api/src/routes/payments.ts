@@ -3,9 +3,10 @@ import type { Context, Hono } from 'hono';
 import { endpoints, problem } from '@lugsy/contracts';
 import { isUuid } from '@lugsy/core';
 import { jobPaymentFacts } from '@lugsy/jobs';
-import { NEEDS_ATTENTION, RETRY_LATER, applyProviderEvent, type ApplyResult, createPayment, getProviderAccount, ledgerForJob, listJobPayments, requestRefund, setProviderAccount } from '@lugsy/money';
+import { NEEDS_ATTENTION, RETRY_LATER, applyProviderEvent, cardSetupByRef, type ApplyResult, createPayment, getProviderAccount, ledgerForJob, listJobPayments, requestRefund, setProviderAccount } from '@lugsy/money';
 import type { Tx } from '@lugsy/core';
 import type { ApiDeps } from '../deps';
+import { confirmFromWebhook, lockBookingOfCard } from '../online-booking/flow';
 import { ApiError } from '../errors';
 import type { createRouter } from '../router';
 import { tracer, webhookCount } from '../telemetry';
@@ -148,8 +149,14 @@ export function paymentWebhook(app: Hono, deps: ApiDeps): void {
     let result: ApplyResult;
     try {
       result = await deps.tenancy.forSystem({ orgId: event.orgId, correlationId: randomUUID() }, async (tx) => {
+        if (event.kind === 'card_saved' || event.kind === 'card_setup_failed') await lockBookingOfCard(tx, deps.payments.key, event.providerRef);
         const r = await applyProviderEvent(tx, deps.payments.key, event);
         if (RETRY_LATER.includes(r)) throw new RetryLater(r);
+        // A saved card finishes the online booking it was saved for, in the same transaction.
+        if (event.kind === 'card_saved' && (r === 'applied' || r === 'already_applied')) {
+          const setup = await cardSetupByRef(tx, deps.payments.key, event.providerRef);
+          if (setup?.status === 'saved') await confirmFromWebhook(tx, setup.bookingId);
+        }
         return r;
       });
     } catch (e) {

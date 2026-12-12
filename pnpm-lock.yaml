@@ -114,12 +114,18 @@ importers:
 
   apps/workers:
     dependencies:
+      '@lugsy/booking':
+        specifier: workspace:*
+        version: link:../../modules/booking
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@lugsy/core':
         specifier: workspace:*
         version: link:../../modules/core
+      '@lugsy/jobs':
+        specifier: workspace:*
+        version: link:../../modules/jobs
       '@lugsy/money':
         specifier: workspace:*
         version: link:../../modules/money
@@ -136,18 +142,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@lugsy/booking':
-        specifier: workspace:*
-        version: link:../../modules/booking
       '@lugsy/catalog':
         specifier: workspace:*
         version: link:../../modules/catalog
       '@lugsy/dispatch':
         specifier: workspace:*
         version: link:../../modules/dispatch
-      '@lugsy/jobs':
-        specifier: workspace:*
-        version: link:../../modules/jobs
       '@lugsy/quote':
         specifier: workspace:*
         version: link:../../modules/quote

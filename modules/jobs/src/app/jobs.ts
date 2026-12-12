@@ -106,6 +106,17 @@ export type CreateJobResult =
   | { ok: false; reason: 'quote_already_booked'; jobId: string | null };
 
 export async function createJob(tx: Tx, principal: Principal, input: z.output<typeof CreateJobRequest>): Promise<CreateJobResult> {
+  const r = await bookQuote(tx, input);
+  return r.ok ? { ok: true, job: await mustGet(tx, principal, r.jobId) } : r;
+}
+
+export type BookQuoteResult = { ok: true; jobId: string } | Exclude<CreateJobResult, { ok: true }>;
+
+/**
+ * Books an accepted quote as a job, with no signed-in user behind it: online bookings confirmed by the
+ * customer. The same checks, lines and events as createJob.
+ */
+export async function bookQuote(tx: Tx, input: z.output<typeof CreateJobRequest>): Promise<BookQuoteResult> {
   const quote = await getQuote(tx, input.quoteId);
   if (!quote) return { ok: false, reason: 'quote_not_found' };
   if (quote.status !== 'accepted') return { ok: false, reason: 'quote_not_accepted', status: quote.status };
@@ -155,7 +166,20 @@ export async function createJob(tx: Tx, principal: Principal, input: z.output<ty
     totalCents: quote.totalCents,
   });
   await transition(tx, jobId, 'booked', 1);
-  return { ok: true, job: await mustGet(tx, principal, jobId) };
+  return { ok: true, jobId };
+}
+
+/**
+ * Every job that still needs a technician's time in [from, to): its window and who it is assigned to.
+ * Online booking counts these against the technicians on shift.
+ */
+export async function jobsNeedingTime(tx: Tx, range: { from: string; to: string }): Promise<Array<{ start: string; end: string; assignedUserId: string | null }>> {
+  const { rows } = await tx.query<{ window_start: Date; window_end: Date; assigned_user_id: string | null }>(
+    `select window_start, window_end, assigned_user_id from jobs.jobs
+      where status = any($1::text[]) and tstzrange(window_start, window_end) && tstzrange($2::timestamptz, $3::timestamptz)`,
+    [ACTIVE_STATUSES, range.from, range.to],
+  );
+  return rows.map((r) => ({ start: r.window_start.toISOString(), end: r.window_end.toISOString(), assignedUserId: r.assigned_user_id }));
 }
 
 // Read ----------------------------------------------------------------
@@ -397,4 +421,10 @@ export async function markPaid(tx: Tx, jobId: string): Promise<'paid' | 'already
   if (row.status !== 'installed') return 'not_installed';
   await transition(tx, jobId, 'paid', row.version, { code: 'payment_captured' });
   return 'paid';
+}
+
+/** Every job ever booked for a customer, whatever its status: erasure needs them all. */
+export async function jobIdsForCustomer(tx: Tx, customerId: string): Promise<string[]> {
+  const { rows } = await tx.query<{ id: string }>('select id from jobs.jobs where customer_id = $1', [customerId]);
+  return rows.map((r) => r.id);
 }

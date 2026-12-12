@@ -6,12 +6,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run --no-file-parallelism test/relay.pg.test.ts test/refunds.pg.test.ts",
+    "test:db": "vitest run --no-file-parallelism test/relay.pg.test.ts test/refunds.pg.test.ts test/retention.pg.test.ts",
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {
+    "@lugsy/booking": "workspace:*",
     "@lugsy/contracts": "workspace:*",
     "@lugsy/core": "workspace:*",
+    "@lugsy/jobs": "workspace:*",
     "@lugsy/money": "workspace:*",
     "@lugsy/payments-adapter": "workspace:*",
     "@opentelemetry/api": "^1.9.0",
@@ -19,10 +21,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@lugsy/booking": "workspace:*",
     "@lugsy/catalog": "workspace:*",
     "@lugsy/dispatch": "workspace:*",
-    "@lugsy/jobs": "workspace:*",
     "@lugsy/quote": "workspace:*",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",

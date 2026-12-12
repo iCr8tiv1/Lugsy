@@ -3,6 +3,10 @@
  */
 export {
   createJob,
+  bookQuote,
+  jobsNeedingTime,
+  jobIdsForCustomer,
+  type BookQuoteResult,
   getJob,
   listJobs,
   transitionJob,

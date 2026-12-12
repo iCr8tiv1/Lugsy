@@ -14,6 +14,8 @@ export const ApiConfig = z
     RATE_LIMIT_IP_PER_MINUTE: z.coerce.number().int().min(1).default(120),
     RATE_LIMIT_USER_PER_MINUTE: z.coerce.number().int().min(1).default(600),
     TRUST_PROXY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    /** Online bookings one address may start per minute: each holds a window, so this is kept low. */
+    RATE_LIMIT_BOOKINGS_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(3),
     NODE_ENV: z.string().default('development'),
     /** 'stripe' in production; 'test' (no real money) for development. */
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),

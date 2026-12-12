@@ -23,6 +23,13 @@ export interface HandlerContext {
   correlationId: string;
   /** The signed-in user, on every endpoint that is not public. */
   userId: string | null;
+  /**
+   * The request's Idempotency-Key. Org endpoints replay stored responses automatically; public
+   * endpoints with side effects (online booking) use it to make their own writes retry-safe.
+   */
+  idempotencyKey: string | null;
+  /** The caller's network address (from the proxy header only when TRUST_PROXY is on), for extra per-address limits. */
+  clientAddress: string;
   /** The selected organization: who is acting and the request's transaction. Org-scoped endpoints only. */
   org(): { principal: Principal; tx: Tx };
   /** The user-only context. Endpoints with permission 'authenticated' only. */
@@ -157,7 +164,7 @@ export function createRouter(app: Hono, deps: ApiDeps) {
         if (!checked.success) throw new ResponseContractError(issuesOf('response', checked.error));
         return checked.data;
       };
-      const base = { correlationId, userId };
+      const base = { correlationId, userId, idempotencyKey: idempotencyKey ?? null, clientAddress: clientIp(c, deps.trustProxy) };
       const withRate = (o: Outcome): Outcome => ({ ...o, headers: { ...rateHeaders(rate), ...o.headers } });
 
       // 3a. Public and user-only endpoints.

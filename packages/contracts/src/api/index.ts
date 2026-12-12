@@ -17,10 +17,34 @@ import { createDraftRuleSet, listRuleSets, previewRuleSet, publishRuleSet, updat
 import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quotes';
 import { assignJob, createJob, getJob, getJobCandidates, getJobSite, listJobs, rescheduleJob, transitionJob } from './jobs';
 import { createJobPayment, getJobLedger, getPaymentAccount, listJobPayments, requestRefund, setPaymentAccount } from './payments';
+import {
+  confirmOnlineBooking,
+  createOnlineBooking,
+  createTireOffer,
+  getBookingPage,
+  getBookingSite,
+  getOnlineBooking,
+  listBookingOffers,
+  listBookingWindows,
+  listTireOffers,
+  setBookingPage,
+  updateTireOffer,
+} from './online-booking';
 import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateShift, updateVan } from './dispatch';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  confirmOnlineBooking,
+  createOnlineBooking,
+  createTireOffer,
+  getBookingPage,
+  getBookingSite,
+  getOnlineBooking,
+  listBookingOffers,
+  listBookingWindows,
+  listTireOffers,
+  setBookingPage,
+  updateTireOffer,
   createJobPayment,
   getJobLedger,
   getPaymentAccount,
@@ -80,3 +104,4 @@ export * from './quotes';
 export * from './jobs';
 export * from './dispatch';
 export * from './payments';
+export * from './online-booking';

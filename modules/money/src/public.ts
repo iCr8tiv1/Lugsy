@@ -20,3 +20,16 @@ export {
 } from './app/payments';
 export type { PaymentGateway, ProviderEvent } from './domain/gateway';
 export { ACCOUNTS, captureEntries, refundEntries } from './domain/ledger';
+export {
+  startCardSetup,
+  checkCardSaved,
+  linkCardToJob,
+  removeCardSetup,
+  removeCardsForJobs,
+  savedCardForJob,
+  cardSetupByRef,
+  getCardSetup,
+  type StartCardSetupResult,
+  type CardCheck,
+  type CardSetupRecord,
+} from './app/card-setups';
