@@ -31,8 +31,8 @@ Rule 10 still holds: no orchestration platform until a scale trigger fires.
   - A bad configuration prints one line listing every problem and exits.
 - **Connections are bounded.** Pools set an application name, connect and idle timeouts, and keep-alive.
   Statement and idle-in-transaction limits are set on the login roles (migration 0025: API 15 s / 60 s,
-  workers 60 s / 120 s). Postgres applies them at login, so they hold through Supabase's pooler, which
-  refuses unknown startup parameters. An idle connection dropped by a database restart is logged instead
+  workers 60 s / 120 s). Postgres applies them at login, so they hold through any pooler. A pooler may
+  refuse startup parameters it doesn't know, so the programs don't send them. An idle connection dropped by a database restart is logged instead
   of crashing the process.
 - **Migrations run before code, from CI.** On `main`, after the tests pass, the *Migrate staging database*
   job runs the migration runner with a GitHub environment secret. Railway's *Wait for CI* holds the deploy
