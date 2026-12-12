@@ -1,0 +1,171 @@
+-- LUGSY schema v1: tenant isolation and integrity tests.
+-- Run after lugsy_schema_v1.sql. Any failure raises an exception and stops the script.
+\set ON_ERROR_STOP on
+
+-- Fixtures (as the database owner) ------------------------------------
+insert into core.plans (id, key, name) values ('00000000-0000-7000-8000-000000000001','fleet','Fleet');
+insert into core.cells (key, region) values ('us-east-1','us-east');
+insert into core.organizations (id, kind, name, plan_id, cell_key) values
+  ('0000000a-0000-7000-8000-000000000000','fleet_operator','LUGSY Fleet','00000000-0000-7000-8000-000000000001','us-east-1'),
+  ('0000000b-0000-7000-8000-000000000000','partner_company','Partner Tire Co','00000000-0000-7000-8000-000000000001','us-east-1');
+insert into core.users (id, display_name) values
+  ('000000a1-0000-7000-8000-000000000000','Dispatcher A'),
+  ('000000b1-0000-7000-8000-000000000000','Tech B');
+
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local app.user_id = '000000a1-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into catalog.rule_versions (id, org_id, number, status, rules) values
+  ('000000a2-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000',1,'published','{"labor":{}}');
+insert into booking.customers (id, org_id, name) values
+  ('000000a3-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','Customer of A');
+insert into booking.vehicles (id, org_id, customer_id, year, make, model) values
+  ('000000a4-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','000000a3-0000-7000-8000-000000000000',2021,'Toyota','RAV4');
+insert into booking.locations (id, org_id, customer_id, address, point) values
+  ('000000a5-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','000000a3-0000-7000-8000-000000000000',
+   '{"line1":"1450 Oak Ridge Dr"}', 'SRID=4326;POINT(-71.06 42.36)');
+insert into jobs.jobs (id, org_id, performer_org_id, customer_id, vehicle_id, location_id, rule_version_id,
+                       window_start, window_end, currency) values
+  ('000000a6-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','0000000b-0000-7000-8000-000000000000',
+   '000000a3-0000-7000-8000-000000000000','000000a4-0000-7000-8000-000000000000','000000a5-0000-7000-8000-000000000000',
+   '000000a2-0000-7000-8000-000000000000', now() + interval '1 day', now() + interval '1 day 2 hours','USD');
+commit;
+
+create or replace function pg_temp.expect_error(sql text, label text) returns void language plpgsql as $$
+begin
+  begin
+    execute sql;
+  exception when others then
+    raise notice 'PASS  %  (%)', label, sqlerrm;
+    return;
+  end;
+  raise exception 'FAIL  % : statement succeeded but should have failed', label;
+end $$;
+
+create or replace function pg_temp.expect_count(sql text, n int, label text) returns void language plpgsql as $$
+declare c int;
+begin
+  execute sql into c;
+  if c <> n then raise exception 'FAIL  % : expected %, got %', label, n, c; end if;
+  raise notice 'PASS  %  (% rows)', label, c;
+end $$;
+
+-- 1. Another company sees nothing -------------------------------------
+begin;
+set local app.org_id = '0000000b-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_count('select count(*) from jobs.jobs', 0, 'partner sees no jobs before assignment');
+select pg_temp.expect_count('select count(*) from booking.customers', 0, 'partner sees no customers before assignment');
+select pg_temp.expect_count('select count(*) from catalog.rule_versions', 0, 'partner sees no pricing rules');
+select pg_temp.expect_error($q$insert into booking.customers (org_id, name) values ('0000000a-0000-7000-8000-000000000000','Injected')$q$,
+  'partner cannot write into another company');
+commit;
+
+-- 2. No context, no data ------------------------------------------------
+begin;
+set local role lugsy_app;
+select pg_temp.expect_count('select count(*) from jobs.jobs', 0, 'no org context returns nothing');
+commit;
+
+-- 3. Assignment opens exactly one job, and only its customer, vehicle, location
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into jobs.assignments (org_id, job_id, performer_org_id, performer_user_id)
+values ('0000000a-0000-7000-8000-000000000000','000000a6-0000-7000-8000-000000000000',
+        '0000000b-0000-7000-8000-000000000000','000000b1-0000-7000-8000-000000000000');
+insert into booking.customers (org_id, name) values ('0000000a-0000-7000-8000-000000000000','Unrelated customer of A');
+commit;
+
+begin;
+set local app.org_id = '0000000b-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_count('select count(*) from jobs.jobs', 1, 'partner sees the assigned job');
+select pg_temp.expect_count('select count(*) from booking.customers', 1, 'partner sees only that job''s customer');
+select pg_temp.expect_count('select count(*) from booking.locations', 1, 'partner sees only that job''s location');
+select pg_temp.expect_count($q$with u as (update jobs.jobs set total_cents = 1 where id = '000000a6-0000-7000-8000-000000000000' returning 1) select count(*) from u$q$,
+  0, 'partner cannot edit the owner''s job');
+commit;
+
+-- 4. Revoking the assignment closes access ----------------------------
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+update jobs.assignments set status = 'revoked' where job_id = '000000a6-0000-7000-8000-000000000000';
+commit;
+begin;
+set local app.org_id = '0000000b-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_count('select count(*) from jobs.jobs', 0, 'revoked assignment hides the job again');
+select pg_temp.expect_count('select count(*) from booking.customers', 0, 'revoked assignment hides the customer again');
+commit;
+
+-- 5. Job state machine, versions and events ----------------------------
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local app.user_id = '000000a1-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select status, version from jobs.transition('000000a6-0000-7000-8000-000000000000', 'booked', 1);
+select pg_temp.expect_count($q$select count(*) from core.event_log where aggregate_id = '000000a6-0000-7000-8000-000000000000'$q$,
+  1, 'transition writes one event');
+select pg_temp.expect_error($q$select jobs.transition('000000a6-0000-7000-8000-000000000000', 'tires_ordered', 1)$q$,
+  'stale version is rejected');
+select pg_temp.expect_error($q$select jobs.transition('000000a6-0000-7000-8000-000000000000', 'installed', 2)$q$,
+  'illegal transition booked -> installed is rejected');
+select pg_temp.expect_error($q$update jobs.jobs set status = 'closed' where id = '000000a6-0000-7000-8000-000000000000'$q$,
+  'direct status update is rejected');
+commit;
+
+-- 6. Append-only records -------------------------------------------------
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_error($q$update core.event_log set payload = '{}'$q$, 'event log cannot be edited by the app');
+reset role;
+select pg_temp.expect_error($q$delete from core.event_log$q$, 'event log cannot be deleted even by the owner');
+commit;
+
+-- 7. Published pricing rules are frozen ----------------------------------
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_error($q$update catalog.rule_versions set rules = '{"labor":{"x":1}}' where number = 1$q$,
+  'published rule version cannot be edited');
+commit;
+
+-- 8. Ledger transactions must balance --------------------------------------
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into money.ledger_entries (org_id, txn_id, account, debit_cents, currency)
+values ('0000000a-0000-7000-8000-000000000000','000000a7-0000-7000-8000-000000000000','cash',82244,'USD');
+insert into money.ledger_entries (org_id, txn_id, account, credit_cents, currency)
+values ('0000000a-0000-7000-8000-000000000000','000000a7-0000-7000-8000-000000000000','revenue.tires',59200,'USD'),
+       ('0000000a-0000-7000-8000-000000000000','000000a7-0000-7000-8000-000000000000','revenue.service',23044,'USD');
+commit;
+\echo 'PASS  balanced ledger transaction commits'
+
+\set ON_ERROR_STOP off
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into money.ledger_entries (org_id, txn_id, account, debit_cents, currency)
+values ('0000000a-0000-7000-8000-000000000000','000000a8-0000-7000-8000-000000000000','cash',100,'USD');
+commit;
+\set ON_ERROR_STOP on
+select pg_temp.expect_count($q$select count(*) from money.ledger_entries where txn_id = '000000a8-0000-7000-8000-000000000000'$q$,
+  0, 'unbalanced ledger transaction is rolled back');
+
+-- 9. UUIDv7 ids sort by creation time --------------------------------------
+do $$
+declare a uuid := core.uuid_v7(); b uuid;
+begin
+  perform pg_sleep(0.002);
+  b := core.uuid_v7();
+  if not (a < b) then raise exception 'FAIL  uuid_v7 ordering'; end if;
+  if substr(a::text, 15, 1) <> '7' then raise exception 'FAIL  uuid_v7 version nibble'; end if;
+  raise notice 'PASS  uuid_v7 is time-ordered and version 7';
+end $$;
+
+\echo 'ALL TESTS PASSED'

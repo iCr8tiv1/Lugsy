@@ -1,0 +1,17 @@
+{
+  "name": "@lugsy/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/public.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lugsy/contracts": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

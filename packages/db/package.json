@@ -1,0 +1,7 @@
+{
+  "name": "@lugsy/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Forward-only SQL migrations and database tests. Each module's tables live in its own schema.",
+  "scripts": { "test:db": "bash scripts/test-db.sh" }
+}
