@@ -1,0 +1,61 @@
+import pg from 'pg';
+import { createPgWorkerDb } from '@lugsy/core';
+import { loadConfig } from './config';
+import { consumers } from './consumers';
+import { runLoop } from './loop';
+import { relayOnce } from './relay';
+import { purged } from './telemetry';
+
+const config = loadConfig(process.env);
+const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX });
+const db = createPgWorkerDb(pool);
+const stop = new AbortController();
+
+// Fail fast on a privileged or unreachable login instead of logging the same error every second.
+try {
+  await db.ready();
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  await pool.end();
+  process.exit(1);
+}
+
+const relay = runLoop(
+  'relay',
+  async () => {
+    const r = await relayOnce(db, consumers, {
+      batchSize: config.RELAY_BATCH_SIZE,
+      leaseSeconds: config.RELAY_LEASE_SECONDS,
+      maxAttempts: config.RELAY_MAX_ATTEMPTS,
+      now: () => Date.now(),
+      random: () => Math.random(),
+    });
+    return { busy: r.claimed === config.RELAY_BATCH_SIZE };
+  },
+  config.RELAY_IDLE_MS,
+  stop.signal,
+);
+
+const retention = runLoop(
+  'retention',
+  async () => {
+    const r = await db.purge(config.DELIVERY_RECORD_DAYS);
+    purged.add(r.idempotencyKeys, { table: 'core.idempotency_keys' });
+    purged.add(r.deliveries, { table: 'core.event_deliveries' });
+    return { busy: false };
+  },
+  config.RETENTION_INTERVAL_MINUTES * 60_000,
+  stop.signal,
+);
+
+console.warn(`LUGSY workers running: ${consumers.length} consumers, relay every ${config.RELAY_IDLE_MS} ms when idle`);
+
+const shutdown = () => {
+  stop.abort();
+  void Promise.all([relay, retention])
+    .then(() => pool.end())
+    .finally(() => process.exit(0));
+  setTimeout(() => process.exit(1), 15_000).unref();
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

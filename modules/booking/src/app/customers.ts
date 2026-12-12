@@ -87,17 +87,25 @@ const first = <T>(rows: T[]): T => {
 
 export type CreateResult = { ok: true; customer: Customer } | { ok: false; reason: 'possible_duplicate'; existing: string[] };
 
+/** Active customers, other than `exceptId`, with this email or phone. Uses the (org_id, email/phone) indexes. */
+async function findDuplicates(tx: Tx, email: string | null, phone: string | null, exceptId: string | null): Promise<string[]> {
+  if (!email && !phone) return [];
+  const { rows } = await tx.query<{ id: string }>(
+    `select id from booking.customers
+      where erased_at is null and ($3::uuid is null or id <> $3::uuid)
+        and ((email is not null and lower(email) = $1) or (phone is not null and phone = $2))
+      order by id limit 5`,
+    [email, phone, exceptId],
+  );
+  return rows.map((r) => r.id);
+}
+
 export async function createCustomer(tx: Tx, input: z.output<typeof CreateCustomerRequest>): Promise<CreateResult> {
   const email = input.email?.toLowerCase() ?? null;
   const phone = input.phone ?? null;
-  if (!input.allowDuplicate && (email || phone)) {
-    const dupes = await tx.query<{ id: string }>(
-      `select id from booking.customers
-        where erased_at is null and ((email is not null and lower(email) = $1) or (phone is not null and phone = $2))
-        order by id limit 5`,
-      [email, phone],
-    );
-    if (dupes.rows.length > 0) return { ok: false, reason: 'possible_duplicate', existing: dupes.rows.map((r) => r.id) };
+  if (!input.allowDuplicate) {
+    const existing = await findDuplicates(tx, email, phone, null);
+    if (existing.length > 0) return { ok: false, reason: 'possible_duplicate', existing };
   }
   const { rows } = await tx.query<CustomerRow>(
     `insert into booking.customers (org_id, name, email, phone, marketing_ok)
@@ -159,11 +167,16 @@ export type UpdateResult =
   | { ok: true; customer: Customer }
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'erased' }
+  | { ok: false; reason: 'possible_duplicate'; existing: string[] }
   | { ok: false; reason: 'version_conflict'; currentVersion: number };
 
 const UPDATABLE = { name: 'name', email: 'email', phone: 'phone', marketingOk: 'marketing_ok' } as const;
 
 export async function updateCustomer(tx: Tx, customerId: string, patch: z.output<typeof UpdateCustomerRequest>): Promise<UpdateResult> {
+  if (!patch.allowDuplicate) {
+    const existing = await findDuplicates(tx, patch.email?.toLowerCase() ?? null, patch.phone ?? null, customerId);
+    if (existing.length > 0) return { ok: false, reason: 'possible_duplicate', existing };
+  }
   const changed = (Object.keys(UPDATABLE) as Array<keyof typeof UPDATABLE>).filter((k) => k in patch);
   const values: unknown[] = [customerId, patch.version];
   const sets = changed.map((k) => {

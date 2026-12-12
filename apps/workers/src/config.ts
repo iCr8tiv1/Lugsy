@@ -1,0 +1,21 @@
+import { z } from 'zod';
+
+/** Worker settings, read once from the environment. */
+export const WorkerConfig = z.object({
+  /** Must log in as lugsy_workers. The workers refuse superuser or RLS-bypassing logins. */
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
+  DB_POOL_MAX: z.coerce.number().int().min(2).max(50).default(5),
+  RELAY_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+  RELAY_IDLE_MS: z.coerce.number().int().min(100).max(60_000).default(1000),
+  RELAY_LEASE_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
+  RELAY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(12),
+  RETENTION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  DELIVERY_RECORD_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+});
+export type WorkerConfig = z.infer<typeof WorkerConfig>;
+
+export function loadConfig(env: Record<string, string | undefined>): WorkerConfig {
+  const r = WorkerConfig.safeParse(env);
+  if (!r.success) throw new Error(`Invalid worker configuration: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  return r.data;
+}

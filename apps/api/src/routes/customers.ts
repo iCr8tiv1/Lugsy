@@ -17,6 +17,14 @@ import { ApiError } from '../errors';
 import type { createRouter } from '../router';
 
 const customerNotFound = () => new ApiError(404, 'customer.not_found', 'Customer not found');
+const possibleDuplicate = (existing: string[]) =>
+  new ApiError(
+    409,
+    'customer.possible_duplicate',
+    'A customer with this phone or email is already on file',
+    'Use the existing customer, or send allowDuplicate: true to go ahead anyway.',
+    existing.map((id) => ({ type: 'customer', id })),
+  );
 const conflict = (what: string, current: number) =>
   new ApiError(409, `${what}.version_conflict`, `Someone else changed this ${what}`, `Current version is ${current}. Reload and try again.`);
 
@@ -31,13 +39,7 @@ export function customerRoutes(route: ReturnType<typeof createRouter>): void {
   route(endpoints.createCustomer, async ({ body }, ctx) => {
     const r = await createCustomer(ctx.org().tx, body);
     if (r.ok) return r.customer;
-    throw new ApiError(
-      409,
-      'customer.possible_duplicate',
-      'A customer with this phone or email is already on file',
-      'Use the existing customer, or send allowDuplicate: true to create a separate one.',
-      r.existing.map((id) => ({ type: 'customer', id })),
-    );
+    throw possibleDuplicate(r.existing);
   });
 
   route(endpoints.listCustomers, ({ query }, ctx) => listCustomers(ctx.org().tx, query));
@@ -53,6 +55,7 @@ export function customerRoutes(route: ReturnType<typeof createRouter>): void {
     if (r.ok) return r.customer;
     if (r.reason === 'not_found') throw customerNotFound();
     if (r.reason === 'erased') throw new ApiError(410, 'customer.erased', 'This customer’s details were erased');
+    if (r.reason === 'possible_duplicate') throw possibleDuplicate(r.existing);
     throw conflict('customer', r.currentVersion);
   });
 

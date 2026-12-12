@@ -161,6 +161,7 @@ export function createPgTenancy(pool: PgPool, options: PgTenancyOptions = {}): T
   }
 
   return {
+    ready: () => checkLogin(),
     forUser: (ctx, fn) => transaction(null, ctx.userId, ctx.correlationId, (tx) => fn(userScopeFor(tx))),
     forOrg: (ctx, fn) =>
       transaction(ctx.orgId, ctx.userId, ctx.correlationId, async (tx) => {

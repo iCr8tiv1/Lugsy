@@ -3,7 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
-  "dependencies": { "@lugsy/contracts": "workspace:*" },
-  "devDependencies": { "@types/node": "^22.10.2" }
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
+    "test:db": "vitest run test/relay.pg.test.ts",
+    "dev": "tsx watch src/main.ts"
+  },
+  "dependencies": {
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/core": "workspace:*",
+    "@opentelemetry/api": "^1.9.0",
+    "pg": "^8.13.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2"
+  }
 }

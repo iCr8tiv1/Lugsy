@@ -23,3 +23,4 @@ export type {
 export { emit, type ActorKind } from './app/events';
 export { redactStoredResponses } from './app/idempotency-redaction';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';
+export { createPgWorkerDb, type WorkerDb, type ClaimedEvent, type PurgeResult } from './infra/pg-worker';

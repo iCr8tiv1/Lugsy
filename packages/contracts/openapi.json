@@ -1782,6 +1782,9 @@
                   },
                   "marketingOk": {
                     "type": "boolean"
+                  },
+                  "allowDuplicate": {
+                    "type": "boolean"
                   }
                 },
                 "required": [

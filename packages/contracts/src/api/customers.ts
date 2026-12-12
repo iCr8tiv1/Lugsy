@@ -54,6 +54,8 @@ export const UpdateCustomerRequest = z
     email: Email.nullable().optional(),
     phone: Phone.nullable().optional(),
     marketingOk: z.boolean().optional(),
+    /** As on create: a new phone or email already on another customer gets 409 unless this is true. */
+    allowDuplicate: z.boolean().optional(),
   })
   .refine((b) => ['name', 'email', 'phone', 'marketingOk'].some((k) => k in b), 'Change at least one field');
 

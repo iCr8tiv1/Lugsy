@@ -61,6 +61,7 @@ describe('postgres only', () => {
 
   it('refuses to serve requests from a superuser login', async () => {
     const strict = createPgTenancy(owner);
+    await expect(strict.ready()).rejects.toThrow(/superuser/);
     await expect(strict.forUser({ userId: randomUUID(), correlationId: randomUUID() }, (s) => s.profile())).rejects.toThrow(/superuser/);
   });
 
