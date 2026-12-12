@@ -29,6 +29,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm boundaries
       - run: pnpm boundaries:selftest
+      - name: OpenAPI is generated from contracts and committed
+        run: pnpm contracts:check
       - run: pnpm test
 
   database:

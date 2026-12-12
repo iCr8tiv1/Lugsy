@@ -1,0 +1,17 @@
+{
+  "name": "@lugsy/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed LUGSY API client for web, mobile and partners. Types come straight from @lugsy/contracts.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@lugsy/contracts": "workspace:*"
+  }
+}
