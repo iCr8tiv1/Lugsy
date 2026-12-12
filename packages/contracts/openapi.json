@@ -99,8 +99,7 @@
                     },
                     "currency": {
                       "type": "string",
-                      "minLength": 3,
-                      "maxLength": 3
+                      "pattern": "^[A-Z]{3}$"
                     },
                     "lines": {
                       "type": "array",
@@ -1359,8 +1358,7 @@
                       "properties": {
                         "currency": {
                           "type": "string",
-                          "minLength": 3,
-                          "maxLength": 3
+                          "pattern": "^[A-Z]{3}$"
                         },
                         "installCentsPerTire": {
                           "type": "integer",
@@ -1505,8 +1503,7 @@
                     "properties": {
                       "currency": {
                         "type": "string",
-                        "minLength": 3,
-                        "maxLength": 3
+                        "pattern": "^[A-Z]{3}$"
                       },
                       "installCentsPerTire": {
                         "type": "integer",
@@ -1631,8 +1628,7 @@
                             "properties": {
                               "currency": {
                                 "type": "string",
-                                "minLength": 3,
-                                "maxLength": 3
+                                "pattern": "^[A-Z]{3}$"
                               },
                               "installCentsPerTire": {
                                 "type": "integer",
@@ -1853,8 +1849,7 @@
                     },
                     "currency": {
                       "type": "string",
-                      "minLength": 3,
-                      "maxLength": 3
+                      "pattern": "^[A-Z]{3}$"
                     },
                     "lines": {
                       "type": "array",
@@ -2200,8 +2195,7 @@
                           },
                           "currency": {
                             "type": "string",
-                            "minLength": 3,
-                            "maxLength": 3
+                            "pattern": "^[A-Z]{3}$"
                           },
                           "lines": {
                             "type": "array",
@@ -3500,8 +3494,7 @@
                     },
                     "currency": {
                       "type": "string",
-                      "minLength": 3,
-                      "maxLength": 3
+                      "pattern": "^[A-Z]{3}$"
                     },
                     "lines": {
                       "type": "array",
@@ -3729,8 +3722,7 @@
                     },
                     "currency": {
                       "type": "string",
-                      "minLength": 3,
-                      "maxLength": 3
+                      "pattern": "^[A-Z]{3}$"
                     },
                     "results": {
                       "type": "array",
@@ -3881,8 +3873,7 @@
                     "properties": {
                       "currency": {
                         "type": "string",
-                        "minLength": 3,
-                        "maxLength": 3
+                        "pattern": "^[A-Z]{3}$"
                       },
                       "installCentsPerTire": {
                         "type": "integer",
@@ -4044,8 +4035,7 @@
                       "properties": {
                         "currency": {
                           "type": "string",
-                          "minLength": 3,
-                          "maxLength": 3
+                          "pattern": "^[A-Z]{3}$"
                         },
                         "installCentsPerTire": {
                           "type": "integer",
@@ -5225,8 +5215,7 @@
                       "properties": {
                         "currency": {
                           "type": "string",
-                          "minLength": 3,
-                          "maxLength": 3
+                          "pattern": "^[A-Z]{3}$"
                         },
                         "installCentsPerTire": {
                           "type": "integer",
@@ -5376,8 +5365,7 @@
                     "properties": {
                       "currency": {
                         "type": "string",
-                        "minLength": 3,
-                        "maxLength": 3
+                        "pattern": "^[A-Z]{3}$"
                       },
                       "installCentsPerTire": {
                         "type": "integer",
@@ -5519,8 +5507,7 @@
                     },
                     "currency": {
                       "type": "string",
-                      "minLength": 3,
-                      "maxLength": 3
+                      "pattern": "^[A-Z]{3}$"
                     },
                     "lines": {
                       "type": "array",

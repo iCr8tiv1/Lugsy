@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CurrencyCode } from './money';
 
 /** The envelope every LUGSY event travels in. Payload schemas are per event type and version. */
 export const EventEnvelope = z.object({
@@ -80,7 +81,7 @@ export const QuoteCreatedV1 = z.object({
   vehicleId: uuid.nullable(),
   ruleSetId: uuid,
   engineVersion: z.string(),
-  currency: z.string().length(3),
+  currency: CurrencyCode,
   totalCents: z.number().int(),
   tireCount: z.number().int().positive(),
 });

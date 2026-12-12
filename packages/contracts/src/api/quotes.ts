@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CurrencyCode } from '../money';
 import { defineEndpoint } from './endpoint';
 
 const id = z.uuid();
@@ -22,7 +23,7 @@ export const Quote = z.object({
   customerId: id,
   vehicleId: id.nullable(),
   status: QuoteStatus,
-  currency: z.string().length(3),
+  currency: CurrencyCode,
   lines: z.array(QuoteLineView),
   subtotalCents: cents,
   taxCents: cents,

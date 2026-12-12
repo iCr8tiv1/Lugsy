@@ -21,3 +21,11 @@ describe('event registry', () => {
     }
   });
 });
+
+describe('currency codes', () => {
+  it('accept only three capital letters', async () => {
+    const { CurrencyCode } = await import('../src/index');
+    expect(CurrencyCode.safeParse('USD').success).toBe(true);
+    for (const bad of ['usd', 'US', 'USDX', 'U$D']) expect(CurrencyCode.safeParse(bad).success).toBe(false);
+  });
+});

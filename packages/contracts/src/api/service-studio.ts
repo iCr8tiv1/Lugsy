@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { CurrencyCode } from '../money';
 import { defineEndpoint } from './endpoint';
 
 const cents = z.number().int().min(0);
 
 /** A pricing rule set as Service Studio edits it. Published versions are frozen in catalog.rule_versions. */
 export const RuleSet = z.object({
-  currency: z.string().length(3),
+  currency: CurrencyCode,
   installCentsPerTire: cents,
   valveCentsPerTire: cents,
   disposalCentsPerTire: cents,
@@ -46,7 +47,7 @@ export const PreviewRuleSetRequest = z.object({
 
 export const PreviewRuleSetResponse = z.object({
   engineVersion: z.string(),
-  currency: z.string().length(3),
+  currency: CurrencyCode,
   results: z.array(PricedSample),
 });
 
