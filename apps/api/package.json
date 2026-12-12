@@ -10,7 +10,7 @@
     "test:db": "vitest run test/api.pg.test.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^2.1.11",
     "@lugsy/booking": "workspace:*",
     "@lugsy/catalog": "workspace:*",
     "@lugsy/contracts": "workspace:*",

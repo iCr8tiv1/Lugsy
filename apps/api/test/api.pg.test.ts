@@ -105,4 +105,66 @@ describe('customers through the API', () => {
     const phone = await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Bad Phone', phone: '617-555-0100' }, 'bad-00000003');
     expect(ProblemDetails.parse(await phone.json()).detail).toContain('E.164');
   });
+
+  it('warns about a likely duplicate and names the existing customer', async () => {
+    const first = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Pat Dupe', phone: '+14155550100' }, 'dup-00000001')).json());
+    const second = await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Patricia Dupe', phone: '+14155550100' }, 'dup-00000002');
+    expect(second.status).toBe(409);
+    const p = ProblemDetails.parse(await second.json());
+    expect(p.code).toBe('customer.possible_duplicate');
+    expect(p.related).toEqual([{ type: 'customer', id: first.id }]);
+    const anyway = await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Patricia Dupe', phone: '+14155550100', allowDuplicate: true }, 'dup-00000003');
+    expect(anyway.status).toBe(201);
+  });
+
+  it('records the request id on the events a request causes', async () => {
+    const rid = '0190a000-0000-7000-8000-00000000c0de';
+    const res = await app.request('/v1/customers', {
+      method: 'POST',
+      headers: headers('owner', ids.fleet, { 'idempotency-key': 'trace-0000001', 'x-request-id': rid }),
+      body: JSON.stringify({ name: 'Traceable Tom' }),
+    });
+    const c = Customer.parse(await res.json());
+    const ev = (await owner.query('select correlation_id, actor_kind from core.event_log where aggregate_id = $1', [c.id])).rows;
+    expect(ev).toEqual([{ correlation_id: rid, actor_kind: 'user' }]);
+  });
+
+  it('corrects and removes a vehicle', async () => {
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Fixer Fran' }, 'fix-00000001')).json());
+    const v = await (await send('POST', `/v1/customers/${c.id}/vehicles`, 'owner', ids.fleet, { make: 'Nissan', frontTireSize: '215/60R16' }, 'fix-00000002')).json() as { id: string };
+    const fixed = await send('PATCH', `/v1/customers/${c.id}/vehicles/${v.id}`, 'owner', ids.fleet, { version: 1, frontTireSize: '215/55R17' }, 'fix-00000003');
+    expect(fixed.status).toBe(200);
+    expect(await fixed.json()).toMatchObject({ frontTireSize: '215/55R17', version: 2 });
+    const stale = await send('PATCH', `/v1/customers/${c.id}/vehicles/${v.id}`, 'owner', ids.fleet, { version: 1, make: 'Kia' }, 'fix-00000004');
+    expect(await codeOf(stale)).toBe('vehicle.version_conflict');
+    const removed = await send('DELETE', `/v1/customers/${c.id}/vehicles/${v.id}`, 'owner', ids.fleet, undefined, 'fix-00000005');
+    expect(removed.status).toBe(200);
+    expect(CustomerDetail.parse(await (await send('GET', `/v1/customers/${c.id}`, 'owner', ids.fleet)).json()).vehicles).toEqual([]);
+  });
+
+  it('erases a customer: owners only, explicit confirmation, and old stored responses stop replaying details', async () => {
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Gone Gina', email: 'gina@gone.test' }, 'gone-0000001')).json());
+    expect((await send('POST', `/v1/customers/${c.id}/erase`, 'tech', ids.fleet, { confirm: true }, 'gone-0000002')).status).toBe(403);
+    expect((await send('POST', `/v1/customers/${c.id}/erase`, 'owner', ids.fleet, {}, 'gone-0000003')).status).toBe(422);
+
+    const erased = await send('POST', `/v1/customers/${c.id}/erase`, 'owner', ids.fleet, { confirm: true }, 'gone-0000004');
+    expect(erased.status).toBe(200);
+    expect(Customer.parse(await erased.json())).toMatchObject({ name: 'Erased customer', email: null });
+
+    const lateRetry = await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Gone Gina', email: 'gina@gone.test' }, 'gone-0000001');
+    expect(lateRetry.status).toBe(410);
+    expect(lateRetry.headers.get('content-type')).toContain('application/problem+json');
+    expect(JSON.stringify(await lateRetry.json())).not.toContain('gina');
+
+    const edit = await send('PATCH', `/v1/customers/${c.id}`, 'owner', ids.fleet, { version: 2, name: 'Gina' }, 'gone-0000005');
+    expect(await codeOf(edit)).toBe('customer.erased');
+    const found = CustomerPage.parse(await (await send('GET', '/v1/customers?search=gina', 'owner', ids.fleet)).json());
+    expect(found.items.map((x) => x.id)).not.toContain(c.id);
+  });
+
+  it('asks for at least 3 characters to search', async () => {
+    const res = await send('GET', '/v1/customers?search=ab', 'owner', ids.fleet);
+    expect(res.status).toBe(422);
+    expect(ProblemDetails.parse(await res.json()).detail).toContain('at least 3');
+  });
 });

@@ -29,6 +29,8 @@ export const Customer = z.object({
   version: z.number().int().positive(),
   createdAt: timestamp,
   updatedAt: timestamp,
+  /** Set once the customer's personal details were erased on request. */
+  erasedAt: timestamp.nullable(),
 });
 export type Customer = z.infer<typeof Customer>;
 
@@ -37,6 +39,11 @@ export const CreateCustomerRequest = z.object({
   email: Email.nullable().optional(),
   phone: Phone.nullable().optional(),
   marketingOk: z.boolean().default(false),
+  /**
+   * A customer with the same phone or email already on file gets 409 customer.possible_duplicate,
+   * listing the existing record in `related`. Send true to create a separate customer anyway.
+   */
+  allowDuplicate: z.boolean().default(false),
 });
 
 export const UpdateCustomerRequest = z
@@ -51,8 +58,11 @@ export const UpdateCustomerRequest = z
   .refine((b) => ['name', 'email', 'phone', 'marketingOk'].some((k) => k in b), 'Change at least one field');
 
 export const ListCustomersQuery = z.object({
-  /** Matches name, email or phone. */
-  search: text(100).optional(),
+  /**
+   * Type-ahead search: every word must start a word of the name, the email, or the phone digits
+   * (full number, last 10 or last 4). "mar lop", "maria@", "617555" and "0142" all work.
+   */
+  search: z.string().trim().min(3, 'Type at least 3 characters').max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   /** nextCursor from the previous page. */
   cursor: id.optional(),
@@ -127,11 +137,45 @@ export const AddLocationRequest = z.object({
   siteNotes: text(500).optional(),
 });
 
+export const UpdateVehicleRequest = z
+  .object({
+    version: z.number().int().positive(),
+    year: z.number().int().min(1950).max(2100).nullable().optional(),
+    make: text(60).nullable().optional(),
+    model: text(60).nullable().optional(),
+    trim: text(60).nullable().optional(),
+    vin: Vin.nullable().optional(),
+    plate: text(12).nullable().optional(),
+    plateRegion: text(10).nullable().optional(),
+    frontTireSize: TireSize.nullable().optional(),
+    rearTireSize: TireSize.nullable().optional(),
+  })
+  .refine((b) => Object.keys(b).some((k) => k !== 'version'), 'Change at least one field');
+
+export const UpdateLocationRequest = z
+  .object({
+    version: z.number().int().positive(),
+    label: text(40).nullable().optional(),
+    siteNotes: text(500).nullable().optional(),
+    /** Moving a location replaces the address and map point together. */
+    place: z.object({ address: Address, lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+  })
+  .refine((b) => Object.keys(b).some((k) => k !== 'version'), 'Change at least one field');
+
+export const Removed = z.object({ id, removedAt: timestamp });
+
+export const EraseCustomerRequest = z.object({
+  /** Erasure cannot be undone. The caller must say so explicitly. */
+  confirm: z.literal(true),
+});
+
 export const CustomerDetail = Customer.extend({ vehicles: z.array(Vehicle), locations: z.array(Location) });
 
 // Endpoints -----------------------------------------------------------
 
 const CustomerParams = z.object({ customerId: id });
+const VehicleParams = z.object({ customerId: id, vehicleId: id });
+const LocationParams = z.object({ customerId: id, locationId: id });
 
 export const createCustomer = defineEndpoint({
   operationId: 'createCustomer',
@@ -209,4 +253,69 @@ export const addLocation = defineEndpoint({
   sideEffects: true,
   request: { params: CustomerParams, body: AddLocationRequest },
   response: { status: 201, body: Location },
+});
+
+export const updateVehicle = defineEndpoint({
+  operationId: 'updateVehicle',
+  method: 'PATCH',
+  path: '/v1/customers/{customerId}/vehicles/{vehicleId}',
+  summary: 'Correct a vehicle’s details',
+  tags: ['customers'],
+  permission: 'customers.manage',
+  feature: null,
+  sideEffects: true,
+  request: { params: VehicleParams, body: UpdateVehicleRequest },
+  response: { status: 200, body: Vehicle },
+});
+
+export const removeVehicle = defineEndpoint({
+  operationId: 'removeVehicle',
+  method: 'DELETE',
+  path: '/v1/customers/{customerId}/vehicles/{vehicleId}',
+  summary: 'Remove a vehicle the customer no longer has (past jobs keep their link)',
+  tags: ['customers'],
+  permission: 'customers.manage',
+  feature: null,
+  sideEffects: true,
+  request: { params: VehicleParams },
+  response: { status: 200, body: Removed },
+});
+
+export const updateLocation = defineEndpoint({
+  operationId: 'updateLocation',
+  method: 'PATCH',
+  path: '/v1/customers/{customerId}/locations/{locationId}',
+  summary: 'Change a service location’s label, notes, or address and map point',
+  tags: ['customers'],
+  permission: 'customers.manage',
+  feature: null,
+  sideEffects: true,
+  request: { params: LocationParams, body: UpdateLocationRequest },
+  response: { status: 200, body: Location },
+});
+
+export const removeLocation = defineEndpoint({
+  operationId: 'removeLocation',
+  method: 'DELETE',
+  path: '/v1/customers/{customerId}/locations/{locationId}',
+  summary: 'Remove a service location (past jobs keep their link)',
+  tags: ['customers'],
+  permission: 'customers.manage',
+  feature: null,
+  sideEffects: true,
+  request: { params: LocationParams },
+  response: { status: 200, body: Removed },
+});
+
+export const eraseCustomer = defineEndpoint({
+  operationId: 'eraseCustomer',
+  method: 'POST',
+  path: '/v1/customers/{customerId}/erase',
+  summary: 'Erase a customer’s personal details on request. Irreversible; job history keeps an anonymous record.',
+  tags: ['customers'],
+  permission: 'customers.erase',
+  feature: null,
+  sideEffects: true,
+  request: { params: CustomerParams, body: EraseCustomerRequest },
+  response: { status: 200, body: Customer },
 });

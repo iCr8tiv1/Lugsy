@@ -17,9 +17,16 @@ owning module, which can erase them.
 
 A contracts test fails if any registered payload schema has a field with a personal-data name.
 
+## Erasure
+`POST /v1/customers/{id}/erase` (permission `customers.erase`, owners by default, explicit
+confirmation) scrubs in one transaction: the customer's name, email, phone and app login; vehicle VINs
+and plates; location addresses, labels and notes, with the map point snapped to a ~5 km grid; the
+search terms; and every stored API response about the customer or its vehicles and locations, which
+then replays as 410 `customer.erased`. Ids, jobs, payments and events stay, anonymous.
+
 ## Consequences
-Erasure means deleting or scrubbing rows in module tables; the event history stays intact and
-truthful without holding personal data. Some consumers make one extra lookup.
+The event history stays intact and truthful without holding personal data. Some consumers make one
+extra lookup. Every new store of personal data must be added to erasure in the same pull request.
 
 ## Revisit when
 A regulator or customer contract requires event-level personal data; then use per-customer

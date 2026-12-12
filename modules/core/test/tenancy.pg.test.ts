@@ -26,9 +26,12 @@ tenancyContract('postgres', async (fixture) => {
 
 describe('postgres only', () => {
   it('seeds exactly the standard roles and plans the code declares', async () => {
-    const roles = await owner.query("select key, name, permissions from core.roles where org_id is null order by key");
-    expect(roles.rows).toEqual(
-      [...STANDARD_ROLES].map((r) => ({ key: r.key, name: r.name, permissions: [...r.permissions] })).sort((a, b) => a.key.localeCompare(b.key)),
+    // Permissions compare as sets: later migrations append to a role's array.
+    const roles = await owner.query<{ key: string; name: string; permissions: string[] }>(
+      'select key, name, permissions from core.roles where org_id is null order by key',
+    );
+    expect(roles.rows.map((r) => ({ ...r, permissions: [...r.permissions].sort() }))).toEqual(
+      [...STANDARD_ROLES].map((r) => ({ key: r.key, name: r.name, permissions: [...r.permissions].sort() })).sort((a, b) => a.key.localeCompare(b.key)),
     );
     const plans = await owner.query('select key, name, entitlements from core.plans where key = any($1) order by key', [STANDARD_PLANS.map((p) => p.key)]);
     expect(plans.rows).toEqual([...STANDARD_PLANS].map((p) => ({ ...p })).sort((a, b) => a.key.localeCompare(b.key)));

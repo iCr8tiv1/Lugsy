@@ -9,6 +9,8 @@ export const ProblemDetails = z.object({
   detail: z.string().optional(),
   instance: z.string().optional(),
   correlationId: z.string().uuid().optional(),
+  /** Records the error is about, e.g. the existing customer a new one may duplicate. */
+  related: z.array(z.object({ type: z.string(), id: z.string().uuid() })).optional(),
 });
 export type ProblemDetails = z.infer<typeof ProblemDetails>;
 

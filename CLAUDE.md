@@ -62,6 +62,7 @@ principal and the request's transaction; throw `ApiError` for expected failures.
 
 - Tests for every acceptance criterion
 - Events for every state change, with schemas in contracts and no personal data in payloads (ADR 0014)
+- New personal data: covered by customer erasure in the same PR (ADR 0014)
 - Permission and plan feature declared on every endpoint
 - New tables: `org_id`, tenant-safe FKs, RLS policy, tenancy test
 - Migrations: forward-only, expand → migrate → contract

@@ -51,12 +51,35 @@ export const VehicleAddedV1 = z.object({
 /** location.added, version 1: H3 resolution 7 (about 5 km²) for demand maps, not the exact spot */
 export const LocationAddedV1 = z.object({ customerId: uuid.nullable(), locationId: uuid, h3r7: z.string() });
 
+const VEHICLE_FIELDS = ['year', 'make', 'model', 'trim', 'vin', 'plate', 'plateRegion', 'frontTireSize', 'rearTireSize'] as const;
+/** vehicle.updated, version 1 */
+export const VehicleUpdatedV1 = z.object({ customerId: uuid, vehicleId: uuid, version: z.number().int().positive(), changed: z.array(z.enum(VEHICLE_FIELDS)).min(1) });
+/** vehicle.removed, version 1 */
+export const VehicleRemovedV1 = z.object({ customerId: uuid, vehicleId: uuid });
+/** location.updated, version 1. h3r7 is present when the location moved. */
+export const LocationUpdatedV1 = z.object({
+  customerId: uuid.nullable(),
+  locationId: uuid,
+  version: z.number().int().positive(),
+  changed: z.array(z.enum(['label', 'siteNotes', 'place'])).min(1),
+  h3r7: z.string().optional(),
+});
+/** location.removed, version 1 */
+export const LocationRemovedV1 = z.object({ customerId: uuid.nullable(), locationId: uuid });
+/** customer.erased, version 1: personal details were removed on request; counts say what was scrubbed */
+export const CustomerErasedV1 = z.object({ customerId: uuid, vehicles: z.number().int().min(0), locations: z.number().int().min(0) });
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
   'customer.updated': { version: 1, payload: CustomerUpdatedV1 },
   'vehicle.added': { version: 1, payload: VehicleAddedV1 },
+  'customer.erased': { version: 1, payload: CustomerErasedV1 },
+  'vehicle.updated': { version: 1, payload: VehicleUpdatedV1 },
+  'vehicle.removed': { version: 1, payload: VehicleRemovedV1 },
   'location.added': { version: 1, payload: LocationAddedV1 },
+  'location.updated': { version: 1, payload: LocationUpdatedV1 },
+  'location.removed': { version: 1, payload: LocationRemovedV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;

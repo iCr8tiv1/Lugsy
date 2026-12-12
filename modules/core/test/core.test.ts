@@ -19,10 +19,14 @@ describe('request context', () => {
   it('sets org and user as transaction-local settings', () => {
     const q = requestContextSql({ orgId: '0000000a-0000-7000-8000-000000000000', userId: null, correlationId: 'x' });
     expect(q.text).toContain("set_config('app.org_id', $1, true)");
-    expect(q.values).toEqual(['0000000a-0000-7000-8000-000000000000', '']);
+    expect(q.values).toEqual(['0000000a-0000-7000-8000-000000000000', '', '']);
   });
   it('leaves the organization empty in a user-only context', () => {
-    expect(requestContextSql({ orgId: null, userId: '0000000b-0000-7000-8000-000000000000', correlationId: 'x' }).values).toEqual(['', '0000000b-0000-7000-8000-000000000000']);
+    expect(requestContextSql({ orgId: null, userId: '0000000b-0000-7000-8000-000000000000', correlationId: 'x' }).values).toEqual(['', '0000000b-0000-7000-8000-000000000000', '']);
+  });
+  it('records a UUID correlation id for the transaction’s events', () => {
+    const cid = '0000000c-0000-7000-8000-000000000000';
+    expect(requestContextSql({ orgId: null, userId: null, correlationId: cid }).values[2]).toBe(cid);
   });
   it('refuses anything that is not a UUID', () => {
     expect(() => requestContextSql({ orgId: "x'; drop table jobs.jobs; --", userId: null, correlationId: 'x' })).toThrow();
