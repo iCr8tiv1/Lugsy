@@ -69,6 +69,24 @@ export const LocationRemovedV1 = z.object({ customerId: uuid.nullable(), locatio
 /** customer.erased, version 1: personal details were removed on request; counts say what was scrubbed */
 export const CustomerErasedV1 = z.object({ customerId: uuid, vehicles: z.number().int().min(0), locations: z.number().int().min(0) });
 
+/** pricing.draft_saved, version 1 */
+export const PricingDraftSavedV1 = z.object({ ruleSetId: uuid, number: z.number().int().positive(), version: z.number().int().positive() });
+/** pricing.published, version 1 */
+export const PricingPublishedV1 = z.object({ ruleSetId: uuid, number: z.number().int().positive(), retiredRuleSetId: uuid.nullable() });
+/** quote.created, version 1: money and ids only */
+export const QuoteCreatedV1 = z.object({
+  quoteId: uuid,
+  customerId: uuid,
+  vehicleId: uuid.nullable(),
+  ruleSetId: uuid,
+  engineVersion: z.string(),
+  currency: z.string().length(3),
+  totalCents: z.number().int(),
+  tireCount: z.number().int().positive(),
+});
+/** quote.accepted / quote.voided, version 1 */
+export const QuoteDecidedV1 = z.object({ quoteId: uuid, customerId: uuid, version: z.number().int().positive() });
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -80,6 +98,11 @@ export const EVENTS = {
   'location.added': { version: 1, payload: LocationAddedV1 },
   'location.updated': { version: 1, payload: LocationUpdatedV1 },
   'location.removed': { version: 1, payload: LocationRemovedV1 },
+  'pricing.draft_saved': { version: 1, payload: PricingDraftSavedV1 },
+  'pricing.published': { version: 1, payload: PricingPublishedV1 },
+  'quote.created': { version: 1, payload: QuoteCreatedV1 },
+  'quote.accepted': { version: 1, payload: QuoteDecidedV1 },
+  'quote.voided': { version: 1, payload: QuoteDecidedV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;

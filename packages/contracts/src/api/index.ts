@@ -13,10 +13,20 @@ import {
   updateLocation,
   updateVehicle,
 } from './customers';
-import { previewRuleSet } from './service-studio';
+import { createDraftRuleSet, listRuleSets, previewRuleSet, publishRuleSet, updateDraftRuleSet } from './service-studio';
+import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quotes';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  acceptQuote,
+  createDraftRuleSet,
+  createQuote,
+  getQuote,
+  listQuotes,
+  listRuleSets,
+  publishRuleSet,
+  updateDraftRuleSet,
+  voidQuote,
   addLocation,
   addVehicle,
   createCustomer,
@@ -40,3 +50,4 @@ export * from './customers';
 export * from './me';
 export * from './meta';
 export * from './service-studio';
+export * from './quotes';
