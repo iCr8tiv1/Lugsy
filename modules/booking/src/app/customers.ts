@@ -432,3 +432,38 @@ export async function eraseCustomer(tx: Tx, customerId: string): Promise<Custome
   });
   return toCustomer(row);
 }
+
+// Job site --------------------------------------------------------------
+
+/**
+ * The customer, vehicle and location a job points at, for the person doing it. Removed vehicles and
+ * locations still show (the job was booked with them); an erased customer shows as erased, with no
+ * contact details, vehicle identifiers or address.
+ */
+export async function getJobSite(tx: Tx, refs: { customerId: string; vehicleId: string; locationId: string }) {
+  const c = await tx.query<{ id: string; name: string; phone: string | null; erased_at: Date | null }>(
+    'select id, name, phone, erased_at from booking.customers where id = $1',
+    [refs.customerId],
+  );
+  const customer = c.rows[0];
+  if (!customer) return null;
+  const erased = customer.erased_at !== null;
+  const v = await tx.query<VehicleRow>(`select ${VEHICLE_COLUMNS} from booking.vehicles where id = $1 and customer_id = $2`, [refs.vehicleId, refs.customerId]);
+  const l = erased ? { rows: [] as LocationRow[] } : await tx.query<LocationRow>(`select ${LOCATION_COLUMNS} from booking.locations where id = $1 and customer_id = $2`, [refs.locationId, refs.customerId]);
+  const vehicle = v.rows[0] ? toVehicle(v.rows[0]) : null;
+  const location = l.rows[0] ? toLocation(l.rows[0]) : null;
+  return {
+    customer: { id: customer.id, name: customer.name, phone: customer.phone, erased },
+    vehicle: vehicle && {
+      id: vehicle.id,
+      year: vehicle.year,
+      make: vehicle.make,
+      model: vehicle.model,
+      trim: vehicle.trim,
+      plate: erased ? null : vehicle.plate,
+      frontTireSize: vehicle.frontTireSize,
+      rearTireSize: vehicle.rearTireSize,
+    },
+    location: location && { id: location.id, label: location.label, address: location.address, lat: location.lat, lng: location.lng, siteNotes: location.siteNotes },
+  };
+}

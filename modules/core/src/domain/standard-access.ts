@@ -29,7 +29,8 @@ export const STANDARD_ROLES: ReadonlyArray<{ key: string; name: string; permissi
   {
     key: 'technician',
     name: 'Technician',
-    permissions: ['customers.read', 'jobs.read', 'jobs.work', 'supply.read', 'supply.receive', 'money.capture'],
+    // No customers.read: technicians see a customer only through a job assigned to them (migration 0013).
+    permissions: ['jobs.read', 'jobs.work', 'supply.read', 'supply.receive', 'money.capture'],
   },
   { key: 'bookkeeper', name: 'Bookkeeper', permissions: ['customers.read', 'jobs.read', 'money.read', 'money.refund'] },
 ];

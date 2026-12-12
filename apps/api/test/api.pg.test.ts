@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Customer, CustomerDetail, CustomerPage, Job, JobPage, Location, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { Customer, CustomerDetail, CustomerPage, Job, JobPage, JobSite, Location, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { fixture, headers, ids, makeTestApp } from './harness';
@@ -79,10 +79,11 @@ describe('customers through the API', () => {
     expect(await codeOf(stale)).toBe('customer.version_conflict');
   });
 
-  it('lets a technician read customers but not create them', async () => {
+  it('keeps technicians from browsing or creating customers', async () => {
     const list = await send('GET', '/v1/customers?limit=5', 'tech', ids.fleet);
-    expect(list.status).toBe(200);
-    expect(CustomerPage.parse(await list.json()).items.length).toBeGreaterThan(0);
+    expect(list.status).toBe(403);
+    expect(ProblemDetails.parse(await list.json()).detail).toContain('customers.read');
+    expect(CustomerPage.parse(await (await send('GET', '/v1/customers?limit=5', 'owner', ids.fleet)).json()).items.length).toBeGreaterThan(0);
     const create = await send('POST', '/v1/customers', 'tech', ids.fleet, { name: 'Nope' }, 'tech-00000001');
     expect(create.status).toBe(403);
     expect(await codeOf(create)).toBe('auth.permission_denied');
@@ -193,8 +194,8 @@ describe('price lists and quotes through the API', () => {
     expect(again.status).toBe(409);
     expect(await codeOf(again)).toBe('quote.accepted');
 
-    // A technician can read the quote for the job but cannot price or publish.
-    expect((await send('GET', `/v1/quotes/${q.id}`, 'tech', ids.fleet)).status).toBe(200);
+    // A technician cannot read quotes (no customer browsing), price, or publish.
+    expect((await send('GET', `/v1/quotes/${q.id}`, 'tech', ids.fleet)).status).toBe(403);
     expect(await codeOf(await send('POST', '/v1/quotes', 'tech', ids.fleet, { customerId: c.id, tire: { description: 'x tire', unitPriceCents: 1 }, tireCount: 1 }, 'quote-000005'))).toBe('auth.permission_denied');
     expect(await codeOf(await send('POST', '/v1/service-studio/rule-sets', 'tech', ids.fleet, { rules }, 'price-000003'))).toBe('auth.permission_denied');
   });
@@ -233,7 +234,16 @@ describe('jobs through the API', () => {
     const again = await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window }, 'job-0000007');
     expect(await codeOf(again)).toBe('job.quote_already_booked');
 
+    // Assignment needs the technician on shift for the whole window.
+    const noShift = await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'job-0000008a');
+    expect(await codeOf(noShift)).toBe('dispatch.no_shift');
+    const shift = await send('POST', '/v1/shifts', 'owner', ids.fleet, { userId: ids.tech, start: hours(29), end: hours(37) }, 'job-0000008b');
+    expect(shift.status).toBe(201);
+    expect(await codeOf(await send('GET', `/v1/jobs/${job.id}/site`, 'tech', ids.fleet))).toBe('job.not_assignee');
     const assigned = Job.parse(await (await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'job-0000008')).json());
+    const site = JobSite.parse(await (await send('GET', `/v1/jobs/${job.id}/site`, 'tech', ids.fleet)).json());
+    expect(site.customer.name).toBe('Job Through Api');
+    expect(site.location?.address.line1).toBe(address.line1);
     expect(assigned).toMatchObject({ status: 'assigned', assignedUserId: ids.tech });
 
     const techView = Job.parse(await (await send('GET', `/v1/jobs/${job.id}`, 'tech', ids.fleet)).json());
