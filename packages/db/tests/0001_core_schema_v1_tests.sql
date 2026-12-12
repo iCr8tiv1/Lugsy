@@ -157,6 +157,39 @@ commit;
 select pg_temp.expect_count($q$select count(*) from money.ledger_entries where txn_id = '000000a8-0000-7000-8000-000000000000'$q$,
   0, 'unbalanced ledger transaction is rolled back');
 
+-- 9b. Partitions cannot be read around the parent's row-level security
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into dispatch.vans (id, org_id, name) values ('000000a9-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','Van 01');
+insert into dispatch.van_pings (org_id, van_id, at, point)
+values ('0000000a-0000-7000-8000-000000000000','000000a9-0000-7000-8000-000000000000', now(), 'SRID=4326;POINT(-71.06 42.36)');
+commit;
+begin;
+set local app.org_id = '0000000b-0000-7000-8000-000000000000';
+set local role lugsy_app;
+select pg_temp.expect_count('select count(*) from dispatch.van_pings', 0, 'partner sees no GPS points through the parent');
+select pg_temp.expect_error('select count(*) from dispatch.van_pings_default', 'app role cannot read a GPS partition directly');
+select pg_temp.expect_error('select count(*) from core.event_log_default', 'app role cannot read an event log partition directly');
+commit;
+
+-- 9c. Hardening: policies use the init-plan form, functions pin search_path, tenant FKs are indexed
+select pg_temp.expect_count($q$select count(*) from pg_policies
+  where schemaname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+    and (coalesce(qual,'') || coalesce(with_check,'')) ~ 'core\.current_org_id\(\)'
+    and (coalesce(qual,'') || coalesce(with_check,'')) !~* 'select core\.current_org_id\(\)'$q$,
+  0, 'every policy evaluates the org once per query');
+select pg_temp.expect_count($q$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+    and p.prokind = 'f' and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')$q$,
+  0, 'every LUGSY function pins its search_path');
+select pg_temp.expect_count($q$select count(*) from pg_constraint c join pg_namespace n on n.oid = c.connamespace
+  where c.contype = 'f' and n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+    and (select a.attname from pg_attribute a where a.attrelid = c.conrelid and a.attnum = c.conkey[1]) = 'org_id'
+    and not exists (select 1 from pg_index i where i.indrelid = c.conrelid
+                    and (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] = c.conkey)$q$,
+  0, 'every tenant foreign key has a covering index');
+
 -- 9. UUIDv7 ids sort by creation time --------------------------------------
 do $$
 declare a uuid := core.uuid_v7(); b uuid;

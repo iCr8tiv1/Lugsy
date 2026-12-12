@@ -11,7 +11,7 @@ begin
     begin
       insert into core.users (id, email, phone, display_name)
       values (new.id, new.email, new.phone,
-              coalesce(new.raw_user_meta_data->>'display_name', split_part(coalesce(new.email, ''), '@', 1), 'New user'))
+              coalesce(new.raw_user_meta_data->>'display_name', nullif(split_part(coalesce(new.email, ''), '@', 1), ''), 'New user'))
       on conflict (id) do update set email = excluded.email, phone = excluded.phone;
       return new;
     end $fn$;
