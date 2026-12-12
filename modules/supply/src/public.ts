@@ -1,0 +1,28 @@
+/**
+ * Public interface of the supply module: distributor accounts, stock locations, tire orders with
+ * deadlines, receiving, and on-hand stock.
+ */
+export {
+  listDistributorAccounts,
+  createDistributorAccount,
+  listStockLocations,
+  createStockLocation,
+  getSupplierOrder,
+  listSupplierOrders,
+  orderTiresForJob,
+  autoOrderTiresForJob,
+  confirmSupplierOrder,
+  receiveSupplierOrder,
+  cancelSupplierOrder,
+  cancelOrderForCancelledJob,
+  orgsWithLateOrders,
+  flagLateOrders,
+  onHand,
+  type CreateAccountResult,
+  type CreateLocationResult,
+  type OrderForJobResult,
+  type ConfirmResult,
+  type ReceiveResult,
+  type CancelResult,
+} from './app/supply';
+export { deadlines, DistributorError, type DistributorPort, type Distributors } from './domain/gateway';

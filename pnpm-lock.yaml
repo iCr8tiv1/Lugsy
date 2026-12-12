@@ -39,6 +39,12 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.15))
 
+  adapters/distributors:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+
   adapters/identity:
     dependencies:
       jose:
@@ -71,6 +77,9 @@ importers:
       '@lugsy/dispatch':
         specifier: workspace:*
         version: link:../../modules/dispatch
+      '@lugsy/distributors-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/distributors
       '@lugsy/identity':
         specifier: workspace:*
         version: link:../../adapters/identity
@@ -86,6 +95,9 @@ importers:
       '@lugsy/quote':
         specifier: workspace:*
         version: link:../../modules/quote
+      '@lugsy/supply':
+        specifier: workspace:*
+        version: link:../../modules/supply
       '@opentelemetry/api':
         specifier: ^1.9.0
         version: 1.10.0
@@ -123,6 +135,9 @@ importers:
       '@lugsy/core':
         specifier: workspace:*
         version: link:../../modules/core
+      '@lugsy/distributors-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/distributors
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../../modules/jobs
@@ -132,6 +147,9 @@ importers:
       '@lugsy/payments-adapter':
         specifier: workspace:*
         version: link:../../adapters/payments
+      '@lugsy/supply':
+        specifier: workspace:*
+        version: link:../../modules/supply
       '@opentelemetry/api':
         specifier: ^1.9.0
         version: 1.10.0
@@ -341,6 +359,37 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+
+  modules/supply:
+    dependencies:
+      '@lugsy/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@lugsy/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lugsy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@lugsy/jobs':
+        specifier: workspace:*
+        version: link:../jobs
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@lugsy/booking':
+        specifier: workspace:*
+        version: link:../booking
+      '@lugsy/quote':
+        specifier: workspace:*
+        version: link:../quote
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1

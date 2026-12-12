@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
 import { signWebhook } from '@lugsy/payments-adapter';
@@ -622,5 +622,54 @@ describe('company sign-up, members and invitations', () => {
     // The fleet's tech is not in Sam's company, and Sam's invitations are not the fleet's to see.
     expect((await send('GET', '/v1/members', 'tech', orgId)).status).toBe(403);
     expect(((await (await send('GET', '/v1/invitations', 'owner', ids.fleet)).json()) as { items: Invitation[] }).items.some((i) => i.email === 'nobody@else.test')).toBe(false);
+  });
+});
+
+describe('supply through the API', () => {
+  it('sets up an account and hub, orders a booked job’s tires, confirms, receives by barcode, and shows the stock', async () => {
+    const productId = '0190a000-0000-7000-8000-00000000b001';
+    const upc = '012345678905';
+    await owner.query("insert into catalog.tire_products (id, brand, model, size, identifiers) values ($1, 'Bridgestone', 'Turanza', '215/55R17', $2::jsonb) on conflict do nothing", [productId, JSON.stringify({ upc })]);
+    expect(await codeOf(await send('POST', '/v1/distributor-accounts', 'owner', ids.fleet, { distributorKey: 'acme', name: 'Acme', accountRef: 'A-1' }, 'sup-acct-00'))).toBe('supply.unknown_distributor');
+    expect((await send('POST', '/v1/distributor-accounts', 'tech', ids.fleet, { distributorKey: 'manual', name: 'Local', accountRef: 'L-1' }, 'sup-acct-01')).status).toBe(403);
+    const acct = DistributorAccount.parse(await (await send('POST', '/v1/distributor-accounts', 'owner', ids.fleet, { distributorKey: 'manual', name: 'Local Wholesale', accountRef: 'L-1', settings: { autoOrder: false, confirmLeadHours: 24, receiveLeadHours: 3 } }, 'sup-acct-02')).json());
+    expect(acct).toMatchObject({ distributorKey: 'manual', isDefault: true, settings: { autoOrder: false } });
+    const hub = StockLocation.parse(await (await send('POST', '/v1/stock-locations', 'owner', ids.fleet, { kind: 'hub', name: 'Boston Hub', isDefaultHub: true }, 'sup-loc-001')).json());
+
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Supply Api Customer' }, 'sup-cust-01')).json());
+    const v = Vehicle.parse(await (await send('POST', `/v1/customers/${c.id}/vehicles`, 'owner', ids.fleet, { make: 'Honda', model: 'Civic', frontTireSize: '215/55R17' }, 'sup-veh-001')).json());
+    const l = Location.parse(await (await send('POST', `/v1/customers/${c.id}/locations`, 'owner', ids.fleet, { address, lat: 42.35, lng: -71.05 }, 'sup-loc-002')).json());
+    const q = Quote.parse(await (await send('POST', '/v1/quotes', 'owner', ids.fleet, { customerId: c.id, vehicleId: v.id, tire: { description: 'Bridgestone Turanza 215/55R17', unitPriceCents: 14000, productId }, tireCount: 2 }, 'sup-quote-1')).json());
+    await send('POST', `/v1/quotes/${q.id}/accept`, 'owner', ids.fleet, { version: 1 }, 'sup-quote-2');
+    const start = Date.now() + 10 * 86_400_000;
+    const job = Job.parse(await (await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window: { start: new Date(start).toISOString(), end: new Date(start + 7_200_000).toISOString() } }, 'sup-job-001')).json());
+
+    const ordered = await send('POST', `/v1/jobs/${job.id}/supplier-order`, 'owner', ids.fleet, undefined, 'sup-order-01');
+    expect(ordered.status).toBe(201);
+    const order = SupplierOrder.parse(await ordered.json());
+    expect(order).toMatchObject({ status: 'placed', deliverToLocationId: hub.id, lines: [{ productId, quantity: 2 }] });
+    expect(await codeOf(await send('POST', `/v1/jobs/${job.id}/supplier-order`, 'owner', ids.fleet, undefined, 'sup-order-02'))).toBe('supply.already_ordered');
+    const confirmed = SupplierOrder.parse(await (await send('POST', `/v1/supplier-orders/${order.id}/confirm`, 'owner', ids.fleet, { version: order.version, externalRef: 'LW-9001', unitCosts: [{ productId, unitCostCents: 9_900 }] }, 'sup-conf-01')).json());
+    expect(confirmed).toMatchObject({ status: 'confirmed', totalCents: 19_800 });
+
+    expect(await codeOf(await send('POST', `/v1/supplier-orders/${order.id}/receive`, 'tech', ids.fleet, { items: [{ upc: '999999999999', quantity: 1 }] }, 'sup-recv-00'))).toBe('supply.unknown_barcode');
+    const received = SupplierOrder.parse(await (await send('POST', `/v1/supplier-orders/${order.id}/receive`, 'tech', ids.fleet, { items: [{ upc, quantity: 2 }] }, 'sup-recv-01')).json());
+    expect(received.status).toBe('received');
+    expect(Job.parse(await (await send('GET', `/v1/jobs/${job.id}`, 'owner', ids.fleet)).json()).status).toBe('tires_received');
+    const stock = OnHand.parse(await (await send('GET', `/v1/stock/on-hand?locationId=${hub.id}`, 'tech', ids.fleet)).json());
+    expect(stock.items).toEqual([{ locationId: hub.id, productId, description: 'Bridgestone Turanza 215/55R17', quantity: 2 }]);
+    expect((await send('GET', '/v1/supplier-orders', 'owner', ids.solo)).status).toBe(200);
+    expect(((await (await send('GET', '/v1/supplier-orders', 'owner', ids.solo)).json()) as { items: unknown[] }).items).toEqual([]);
+  });
+
+  it('lists and resolves job exceptions', async () => {
+    const { rows } = await owner.query<{ id: string }>("select id from jobs.jobs where org_id = $1 order by created_at limit 1", [ids.fleet]);
+    await owner.query("insert into jobs.exceptions (org_id, job_id, code, details) values ($1, $2, 'tires_late', '{\"stage\":\"receive\"}')", [ids.fleet, rows[0]?.id]);
+    const open = ((await (await send('GET', `/v1/exceptions?jobId=${rows[0]?.id}`, 'tech', ids.fleet)).json()) as { items: JobException[] }).items;
+    expect(open.map((e) => e.code)).toEqual(['tires_late']);
+    expect((await send('POST', `/v1/exceptions/${open[0]?.id}/resolve`, 'tech', ids.fleet, { version: 1 }, 'exc-res-001')).status).toBe(403);
+    const resolved = JobException.parse(await (await send('POST', `/v1/exceptions/${open[0]?.id}/resolve`, 'owner', ids.fleet, { version: 1, outcome: 'dismissed' }, 'exc-res-002')).json());
+    expect(resolved.status).toBe('dismissed');
+    expect(await codeOf(await send('POST', `/v1/exceptions/${open[0]?.id}/resolve`, 'owner', ids.fleet, { version: 2 }, 'exc-res-003'))).toBe('exception.not_open');
   });
 });

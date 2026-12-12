@@ -17,6 +17,8 @@ export const ApiConfig = z
     /** Online bookings one address may start per minute: each holds a window, so this is kept low. */
     RATE_LIMIT_BOOKINGS_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(3),
     NODE_ENV: z.string().default('development'),
+    /** Offers the in-memory test distributor outside production (never in production). */
+    ENABLE_TEST_DISTRIBUTOR: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     /** 'stripe' in production; 'test' (no real money) for development. */
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
     STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),

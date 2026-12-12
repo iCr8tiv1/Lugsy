@@ -3,6 +3,7 @@ import pg from 'pg';
 import { createPgTenancy } from '@lugsy/core';
 import { createJwtVerifier } from '@lugsy/identity';
 import { createApp } from './app';
+import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { loadConfig } from './config';
 import { createMemoryRateLimiter } from './rate-limit';
@@ -28,6 +29,7 @@ const app = createApp({
   identity,
   tenancy,
   payments: paymentsProviderFrom(config),
+  distributors: distributorsFrom(config),
   rateLimiter: createMemoryRateLimiter(),
   limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE, bookingsPerMinute: config.RATE_LIMIT_BOOKINGS_PER_MINUTE },
   trustProxy: config.TRUST_PROXY,

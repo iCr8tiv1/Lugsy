@@ -15,6 +15,10 @@ export const WorkerConfig = z.object({
   /** Warn when the oldest undelivered event is older than this. */
   BACKLOG_WARN_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
   NODE_ENV: z.string().default('development'),
+  /** Offers the in-memory test distributor outside production (never in production). */
+  ENABLE_TEST_DISTRIBUTOR: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** How often to check tire orders against their deadlines. */
+  DEADLINE_CHECK_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   /** Must match the API: refunds go to the same processor that took the payment. */
   PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
   STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),

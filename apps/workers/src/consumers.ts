@@ -1,10 +1,13 @@
 import { jobIdsForCustomer } from '@lugsy/jobs';
 import { processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
+import { autoOrderTiresForJob, cancelOrderForCancelledJob, type Distributors } from '@lugsy/supply';
 import { defineConsumer, type Consumer } from './consumer';
 
 export interface ConsumerDeps {
   /** The payment processor, the same one the API uses. */
   payments: PaymentGateway;
+  /** Tire distributor connections, the same ones the API uses. */
+  distributors: Distributors;
 }
 
 /**
@@ -13,6 +16,26 @@ export interface ConsumerDeps {
  */
 export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
   return [
+    /**
+     * Orders a newly booked job's tires when the default distributor account auto-orders. Safe to
+     * repeat: a job with a live order is left alone. Missing setup (no account, no hub) is not an error.
+     */
+    defineConsumer({
+      name: 'supply.auto_order',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        if (event.payload.to !== 'booked' || event.payload.from === 'rescheduled') return;
+        await autoOrderTiresForJob(ctx.tx, deps.distributors, event.aggregate.id);
+      },
+    }),
+    /** A cancelled job's tire order is cancelled too, if the tires have not arrived. */
+    defineConsumer({
+      name: 'supply.cancel_with_job',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        if (event.payload.to === 'cancelled') await cancelOrderForCancelledJob(ctx.tx, deps.distributors, event.aggregate.id);
+      },
+    }),
     /**
      * Sends a requested refund to the provider. The provider call is idempotent on the refund id, so a
      * redelivery or a retry after a crash never refunds twice. A temporary failure throws, and the relay
