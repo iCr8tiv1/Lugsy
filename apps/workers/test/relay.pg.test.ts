@@ -133,6 +133,43 @@ describe('relay', () => {
     expect(new Set(seen).size).toBe(20);
   });
 
+  it('runs a consumer’s work once even when a second worker takes over an expired claim', async () => {
+    const eventId = await emitCustomerCreated();
+    let runs = 0;
+    const slow = defineConsumer({
+      name: 'test.slow-once',
+      topics: ['customer.created'],
+      handle: async (e, { tx }) => {
+        runs += 1;
+        await new Promise((r) => setTimeout(r, 1500)); // longer than the 1 s lease
+        await emit(tx, 'vehicle.removed', { type: 'vehicle', id: e.id }, { customerId: e.id, vehicleId: e.id }, { actor: 'system' });
+      },
+    });
+    const first = relayOnce(db, [slow], { ...options, leaseSeconds: 1 });
+    await new Promise((r) => setTimeout(r, 1200)); // the first worker's lease has run out; it is still working
+    const second = await relayOnce(db, [slow], { ...options, leaseSeconds: 1 });
+    const firstResult = await first;
+    expect(second.claimed).toBe(1); // it really did take the event over
+    expect([firstResult.completed, second.completed]).toEqual([1, 1]);
+    expect(runs).toBe(1);
+    const followUps = await owner.query("select count(*)::int n from core.event_log where event_type = 'vehicle.removed' and payload->>'vehicleId' = $1", [eventId]);
+    expect(followUps.rows[0]?.n).toBe(1);
+    expect(await deliveries(eventId)).toEqual(['test.slow-once']);
+    expect(await outboxRow(eventId)).toBeUndefined();
+  });
+
+  it('reports the backlog: waiting events, the oldest one’s age, and dead letters', async () => {
+    await emitCustomerCreated();
+    await emitCustomerCreated();
+    const dead = (await owner.query('select count(*)::int n from core.outbox_dead')).rows[0]?.n;
+    const b = await db.backlog();
+    expect(b.pending).toBe(2);
+    expect(b.oldestSeconds).toBeGreaterThanOrEqual(0);
+    expect(b.deadLetters).toBe(dead);
+    await relayOnce(db, [], options);
+    expect((await db.backlog()).pending).toBe(0);
+  });
+
   it('hides a claimed event from other workers until its lease runs out', async () => {
     const eventId = await emitCustomerCreated();
     const first = await db.claim(10, 1); // a worker that claims and then crashes

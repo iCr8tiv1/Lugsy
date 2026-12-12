@@ -15,10 +15,12 @@ retries, without losing or doubling work. No consumer exists yet, and no broker 
   the lease.
 - **Consumers run in the worker process**, registered in `apps/workers/src/consumers.ts`. Each one
   declares the event types it handles.
-- **Exactly-once database effects.** A consumer's work runs in one transaction as `lugsy_app` inside
-  the event's organization, and the delivery record (`core.event_deliveries`) is written in the same
-  transaction as `lugsy_system`. Either both commit or neither does. A retry skips consumers that
-  already succeeded. Effects outside the database must be idempotent on the event id.
+- **Exactly-once database effects.** The delivery record (`core.event_deliveries`) is written first,
+  as `lugsy_system`, and acts as the lock; then the consumer's work runs as `lugsy_app` inside the
+  event's organization, in the same transaction. Either both commit or neither does. A second worker
+  holding the same event (its lease ran out while the first was still busy) waits on the record, then
+  skips. A test forces that overlap and fails if the work runs twice. Effects outside the database
+  must be idempotent on the event id.
 - **Retries and dead letters.** Failures back off from 10 s, doubling to a 1 h cap, with jitter. After
   12 attempts the event moves to `core.outbox_dead`, naming the consumers that failed.
 - **Ordering** is roughly by time, not guaranteed per record. Consumers use ids and versions.
@@ -26,6 +28,10 @@ retries, without losing or doubling work. No consumer exists yet, and no broker 
   outbox and the event log, whose payloads hold no personal data (ADR 0014); it can see and delete
   idempotency keys only once they are 24 hours old; and it cannot read any business table. Delivery
   records and dead letters are system tables without `org_id`, the same exception as the outbox.
+- **Monitoring.** Gauges for events waiting, the oldest one's age, dead letters, and time since the
+  relay's last pass, checked every 30 s; a log warning when the oldest event is over 5 minutes old or
+  new dead letters appear. A per-consumer time limit arrives with the first consumer that calls an
+  outside service; database work is already capped by the 60 s statement timeout.
 - **Retention**, every 15 minutes: idempotency keys older than 24 hours, and delivery records older
   than 7 days.
 

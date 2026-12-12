@@ -12,6 +12,13 @@ export interface ClaimedEvent {
   delivered: ReadonlySet<string>;
 }
 
+export interface Backlog {
+  pending: number;
+  /** Seconds since the oldest event still in the outbox happened; 0 when empty. */
+  oldestSeconds: number;
+  deadLetters: number;
+}
+
 export interface PurgeResult {
   idempotencyKeys: number;
   deliveries: number;
@@ -28,10 +35,14 @@ export interface WorkerDb {
   /** Claims up to `limit` due events, hiding them from other workers for `leaseSeconds`. */
   claim(limit: number, leaseSeconds: number): Promise<ClaimedEvent[]>;
   /**
-   * Runs one consumer's work for one event in a single transaction: the work as lugsy_app inside the
-   * event's organization, then the delivery record. Both commit or neither does.
+   * Runs one consumer's work for one event in a single transaction. The delivery record is written
+   * first and acts as the lock: a second worker holding the same event (say its lease ran out while
+   * the first was still busy) waits on it, then sees the work is done and skips. The work runs as
+   * lugsy_app inside the event's organization; record and work commit together or not at all.
    */
-  deliver(event: EventEnvelope, consumer: string, work: (tx: Tx) => Promise<void>): Promise<void>;
+  deliver(event: EventEnvelope, consumer: string, work: (tx: Tx) => Promise<void>): Promise<'delivered' | 'already_delivered'>;
+  /** How much is waiting, how old the oldest event is, and how many events are dead-lettered. */
+  backlog(): Promise<Backlog>;
   /** Every consumer succeeded: remove the event from the outbox. */
   complete(eventId: string): Promise<void>;
   /** Some consumer failed: try again after `delaySeconds`. */
@@ -151,6 +162,12 @@ export function createPgWorkerDb(pool: PgPool, options: { allowPrivilegedLogin?:
 
     deliver: (event, consumer, work) =>
       inTx(async (client) => {
+        await client.query('set local role lugsy_system');
+        const claimed = await client.query(
+          'insert into core.event_deliveries (event_id, consumer) values ($1, $2) on conflict do nothing returning event_id',
+          [event.id, consumer],
+        );
+        if (claimed.rows.length === 0) return 'already_delivered' as const;
         await client.query('set local role lugsy_app');
         const ctx = requestContextSql({ orgId: event.orgId, userId: null, correlationId: event.correlationId ?? '' });
         await client.query(ctx.text, ctx.values);
@@ -159,8 +176,18 @@ export function createPgWorkerDb(pool: PgPool, options: { allowPrivilegedLogin?:
             rows: (await client.query(text, values)).rows as R[],
           }),
         });
-        await client.query('set local role lugsy_system');
-        await client.query('insert into core.event_deliveries (event_id, consumer) values ($1, $2) on conflict do nothing', [event.id, consumer]);
+        return 'delivered' as const;
+      }),
+
+    backlog: () =>
+      asSystem(async (client) => {
+        const { rows } = await client.query(
+          `select (select count(*)::int from core.outbox) as pending,
+                  coalesce((select extract(epoch from now() - min(occurred_at))::int from core.outbox), 0) as oldest_seconds,
+                  (select count(*)::int from core.outbox_dead) as dead_letters`,
+        );
+        const r = rows[0] as { pending: number; oldest_seconds: number; dead_letters: number };
+        return { pending: r.pending, oldestSeconds: r.oldest_seconds, deadLetters: r.dead_letters };
       }),
 
     complete: (eventId) =>

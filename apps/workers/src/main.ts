@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { createPgWorkerDb } from '@lugsy/core';
 import { loadConfig } from './config';
+import { createMonitor } from './monitor';
 import { consumers } from './consumers';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
@@ -20,6 +21,8 @@ try {
   process.exit(1);
 }
 
+const monitor = createMonitor(db, { now: () => Date.now(), warnOldestSeconds: config.BACKLOG_WARN_SECONDS, warn: (m) => console.warn(m) });
+
 const relay = runLoop(
   'relay',
   async () => {
@@ -30,6 +33,7 @@ const relay = runLoop(
       now: () => Date.now(),
       random: () => Math.random(),
     });
+    monitor.recordRelayPass();
     return { busy: r.claimed === config.RELAY_BATCH_SIZE };
   },
   config.RELAY_IDLE_MS,
@@ -48,11 +52,21 @@ const retention = runLoop(
   stop.signal,
 );
 
+const watch = runLoop(
+  'monitor',
+  async () => {
+    await monitor.check();
+    return { busy: false };
+  },
+  config.BACKLOG_CHECK_SECONDS * 1000,
+  stop.signal,
+);
+
 console.warn(`LUGSY workers running: ${consumers.length} consumers, relay every ${config.RELAY_IDLE_MS} ms when idle`);
 
 const shutdown = () => {
   stop.abort();
-  void Promise.all([relay, retention])
+  void Promise.all([relay, retention, watch])
     .then(() => pool.end())
     .finally(() => process.exit(0));
   setTimeout(() => process.exit(1), 15_000).unref();

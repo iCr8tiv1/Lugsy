@@ -11,6 +11,9 @@ export const WorkerConfig = z.object({
   RELAY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(12),
   RETENTION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   DELIVERY_RECORD_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  BACKLOG_CHECK_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
+  /** Warn when the oldest undelivered event is older than this. */
+  BACKLOG_WARN_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
 });
 export type WorkerConfig = z.infer<typeof WorkerConfig>;
 

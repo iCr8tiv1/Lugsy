@@ -35,8 +35,13 @@ function fakeDb(events: EventEnvelope[]) {
       });
     },
     async deliver(e, consumer, work) {
+      if (deliveries.has(`${e.id}|${consumer}`)) return 'already_delivered';
       await work(noSql);
       deliveries.add(`${e.id}|${consumer}`);
+      return 'delivered';
+    },
+    async backlog() {
+      return { pending: outbox.size, oldestSeconds: 0, deadLetters: dead.length };
     },
     async complete(id) {
       outbox.delete(id);

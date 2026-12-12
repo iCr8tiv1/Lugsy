@@ -38,8 +38,9 @@ export async function relayOnce(db: WorkerDb, consumers: readonly Consumer[], op
         for (const consumer of consumers) {
           if (!(consumer.topics as readonly string[]).includes(envelope.type) || item.delivered.has(consumer.name)) continue;
           try {
-            await db.deliver(envelope, consumer.name, (tx) => consumer.handle(envelope, { tx }));
-            delivered.add(1, { consumer: consumer.name, topic: envelope.type });
+            // 'already_delivered' means another worker finished it while we waited: success, not a repeat.
+            const outcome = await db.deliver(envelope, consumer.name, (tx) => consumer.handle(envelope, { tx }));
+            delivered.add(1, { consumer: consumer.name, topic: envelope.type, outcome });
           } catch (e) {
             failures.push({ consumer: consumer.name, error: message(e) });
             failed.add(1, { consumer: consumer.name, topic: envelope.type });
