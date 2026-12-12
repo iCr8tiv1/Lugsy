@@ -48,8 +48,9 @@ postgresql://lugsy_api.<project-ref>:<password>@<pooler-host>:5432/postgres?sslm
 
 Percent-encode any `@ : / ? #` in a password.
 
-Each login carries its own limits (migration 0025), so they hold through any pooler. `lugsy_api` statements
-stop after 15 s and an idle open transaction after 60 s. `lugsy_workers` get 60 s and 120 s.
+Each login carries its own limits (migrations 0005 and 0009), so they hold through any pooler. For
+`lugsy_api`, a statement stops after 15 s, a lock wait after 5 s, and an idle open transaction after 30 s.
+For `lugsy_workers` the limits are 60 s, 5 s and 60 s.
 
 ### TLS
 

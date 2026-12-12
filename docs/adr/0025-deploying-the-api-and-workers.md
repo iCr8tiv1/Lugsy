@@ -30,9 +30,10 @@ Rule 10 still holds: no orchestration platform until a scale trigger fires.
   - The images default to `NODE_ENV=production`, so a forgotten setting fails closed.
   - A bad configuration prints one line listing every problem and exits.
 - **Connections are bounded.** Pools set an application name, connect and idle timeouts, and keep-alive.
-  Statement and idle-in-transaction limits are set on the login roles (migration 0025: API 15 s / 60 s,
-  workers 60 s / 120 s). Postgres applies them at login, so they hold through any pooler. A pooler may
-  refuse startup parameters it doesn't know, so the programs don't send them. An idle connection dropped by a database restart is logged instead
+  Statement, lock and idle-transaction limits stay on the login roles (0005: API 15 s / 5 s / 30 s;
+  0009: workers 60 s / 5 s / 60 s). Postgres applies them at login, so they hold through any pooler, and
+  the programs send no startup parameters a pooler might refuse. Migration 0025 repeated them and
+  loosened the idle limits; 0026 restores them. An idle connection dropped by a database restart is logged instead
   of crashing the process.
 - **Migrations run before code, from CI.** On `main`, after the tests pass, the *Migrate staging database*
   job runs the migration runner with a GitHub environment secret. Railway's *Wait for CI* holds the deploy

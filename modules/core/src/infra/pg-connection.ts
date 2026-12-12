@@ -61,7 +61,7 @@ export interface PgPoolOptions {
 
 /**
  * Options for `new pg.Pool(...)`. A CA replaces the URL's TLS settings, because pg lets the URL win.
- * Statement and idle-transaction limits are set on the login roles (migration 0025), not here.
+ * Statement, lock and idle-transaction limits are set on the login roles (migrations 0005, 0009), not here.
  */
 export function pgPoolOptions(o: PgConnectionOptions): PgPoolOptions {
   const ca = normalisePem(o.sslCa);
