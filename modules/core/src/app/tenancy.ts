@@ -1,0 +1,67 @@
+import type { Principal } from '../domain/principal';
+
+/** One SQL statement runner inside the request's transaction. Row-level security always applies. */
+export interface Tx {
+  query<R extends Record<string, unknown> = Record<string, unknown>>(text: string, values?: readonly unknown[]): Promise<{ rows: R[] }>;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string | null;
+  displayName: string;
+}
+
+export interface MembershipSummary {
+  orgId: string;
+  name: string;
+  kind: string;
+  roleKeys: string[];
+}
+
+/** A user-only context: no organization selected. Sees the user's own profile and memberships, nothing else. */
+export interface UserScope {
+  tx: Tx;
+  profile(): Promise<UserProfile | null>;
+  organizations(): Promise<MembershipSummary[]>;
+}
+
+export type AccessResult =
+  | { ok: true; principal: Principal }
+  | { ok: false; reason: 'not_member' | 'org_inactive' };
+
+/** The stored outcome of a mutating request, replayed when the same Idempotency-Key comes back. */
+export interface StoredResponse {
+  status: number;
+  body: unknown;
+}
+
+export type IdempotencyClaim =
+  | { kind: 'new' }
+  | { kind: 'replay'; response: StoredResponse }
+  | { kind: 'mismatch' };
+
+/**
+ * Idempotency keys live in the same transaction as the work they protect. A claim that is not
+ * followed by a successful commit disappears, so a failed attempt can be retried with the same key.
+ * A concurrent request with the same key waits for the first one and then replays its response.
+ */
+export interface IdempotencyStore {
+  claim(key: string, requestHash: string): Promise<IdempotencyClaim>;
+  record(key: string, response: StoredResponse): Promise<void>;
+}
+
+/** An organization context: the caller's access is loaded before any work runs. */
+export interface OrgScope {
+  tx: Tx;
+  access: AccessResult;
+  idempotency: IdempotencyStore;
+}
+
+/**
+ * Opens one transaction per request with the tenant context set. The work runs inside it and
+ * commits only if the callback returns; any throw rolls everything back, idempotency claim included.
+ */
+export interface Tenancy {
+  forUser<T>(ctx: { userId: string; correlationId: string }, fn: (scope: UserScope) => Promise<T>): Promise<T>;
+  forOrg<T>(ctx: { userId: string; orgId: string; correlationId: string }, fn: (scope: OrgScope) => Promise<T>): Promise<T>;
+}

@@ -1,20 +1,39 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { endpoints, problem } from '@lugsy/contracts';
 import { ORGANIZATION_KINDS } from '@lugsy/core';
 import { previewRuleSet } from '@lugsy/catalog';
-import { route } from './route';
+import type { ApiDeps } from './deps';
+import { ApiError } from './errors';
+import { createRouter } from './router';
+
+const problemResponse = (status: 404 | 413 | 500, code: string, title: string, instance: string) =>
+  new Response(JSON.stringify(problem({ status, code, title, instance })), { status, headers: { 'content-type': 'application/problem+json' } });
 
 /** The LUGSY public API. Web, mobile and partner integrations are all clients of this service. */
-export const app = new Hono();
+export function createApp(deps: ApiDeps): Hono {
+  const app = new Hono();
+  app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => problemResponse(413, 'request.too_large', 'Request body over 1 MB', c.req.path) }));
+  app.get('/health', (c) => c.json({ status: 'ok' }));
 
-app.get('/health', (c) => c.json({ status: 'ok' }));
+  const route = createRouter(app, deps);
 
-route(app, endpoints.getMeta, () => ({ api: 'lugsy' as const, version: 'v1' as const, organizationKinds: [...ORGANIZATION_KINDS] }));
+  route(endpoints.getMeta, () => ({ api: 'lugsy' as const, version: 'v1' as const, organizationKinds: [...ORGANIZATION_KINDS] }));
 
-route(app, endpoints.previewRuleSet, ({ body }) => previewRuleSet(body.ruleSet, body.samples));
+  route(endpoints.getMe, async (_input, ctx) => {
+    const scope = ctx.user();
+    const profile = await scope.profile();
+    if (!profile) throw new ApiError(403, 'auth.no_profile', 'This sign-in has no LUGSY profile yet');
+    const orgs = await scope.organizations();
+    return { user: profile, organizations: orgs.map((o) => ({ id: o.orgId, name: o.name, kind: o.kind, roles: o.roleKeys })) };
+  });
 
-app.notFound((c) =>
-  c.json(problem({ title: 'Not found', status: 404, code: 'api.not_found', instance: c.req.path }), 404, {
-    'content-type': 'application/problem+json',
-  }),
-);
+  route(endpoints.previewRuleSet, ({ body }) => previewRuleSet(body.ruleSet, body.samples));
+
+  app.notFound((c) => problemResponse(404, 'api.not_found', 'Not found', c.req.path));
+  app.onError((err, c) => {
+    console.error('unhandled', err);
+    return problemResponse(500, 'api.internal', 'Internal error', c.req.path);
+  });
+  return app;
+}

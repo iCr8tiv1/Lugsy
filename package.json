@@ -10,7 +10,7 @@
     "typecheck": "turbo run typecheck",
     "lint": "eslint .",
     "test": "turbo run test",
-    "boundaries": "depcruise apps modules engines packages --config .dependency-cruiser.cjs",
+    "boundaries": "depcruise apps modules engines adapters packages --config .dependency-cruiser.cjs",
     "boundaries:selftest": "node tools/boundary-selftest.mjs",
     "db:test": "bash packages/db/scripts/test-db.sh",
     "check": "pnpm typecheck && pnpm lint && pnpm boundaries && pnpm boundaries:selftest && pnpm contracts:check && pnpm test",

@@ -3,6 +3,7 @@
  * Validation, OpenAPI docs and the SDK are generated from these schemas.
  */
 export * from './money';
+export * from './access';
 export * from './problem';
 export * from './events';
 export * from './api';

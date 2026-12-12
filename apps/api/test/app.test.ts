@@ -1,44 +1,126 @@
 import { describe, expect, it } from 'vitest';
-import { ApiMeta, PreviewRuleSetResponse, ProblemDetails } from '@lugsy/contracts';
-import { app } from '../src/app';
+import { Me, ApiMeta, PreviewRuleSetResponse, ProblemDetails } from '@lugsy/contracts';
+import { headers, ids, makeTestApp } from './harness';
 
 const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
-const post = (path: string, body: unknown) =>
-  app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const previewBody = { ruleSet: rules, samples: [{ label: 'Touring set of four', tirePriceCents: 14800, tireCount: 4 }] };
+const PREVIEW = '/v1/service-studio/rule-sets/preview';
 
-describe('api', () => {
+const { app } = makeTestApp();
+const post = (path: string, body: unknown, h: Record<string, string>) => app.request(path, { method: 'POST', headers: h, body: JSON.stringify(body) });
+const problemOf = async (res: Response) => ProblemDetails.parse(await res.json());
+
+describe('public endpoints', () => {
   it('reports health', async () => {
-    const res = await app.request('/health');
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await (await app.request('/health')).json()).toEqual({ status: 'ok' });
   });
 
-  it('serves /v1/meta matching its contract', async () => {
+  it('serves /v1/meta without sign-in, with a request id and rate-limit headers', async () => {
     const res = await app.request('/v1/meta');
     expect(res.status).toBe(200);
     expect(ApiMeta.parse(await res.json()).version).toBe('v1');
+    expect(res.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(res.headers.get('ratelimit-limit')).toBe('120');
   });
 
-  it('previews a draft rule set and matches the response contract', async () => {
-    const res = await post('/v1/service-studio/rule-sets/preview', {
-      ruleSet: rules,
-      samples: [{ label: 'Touring set of four', tirePriceCents: 14800, tireCount: 4 }],
-    });
-    expect(res.status).toBe(200);
-    expect(PreviewRuleSetResponse.parse(await res.json()).results[0]?.totalCents).toBe(82784);
-  });
-
-  it('rejects a body that breaks the contract with 422 problem details', async () => {
-    const res = await post('/v1/service-studio/rule-sets/preview', { ruleSet: { ...rules, mobileFeeCents: 29.5 }, samples: [] });
-    expect(res.status).toBe(422);
-    expect(res.headers.get('content-type')).toContain('application/problem+json');
-    const p = ProblemDetails.parse(await res.json());
-    expect(p.code).toBe('request.invalid');
-    expect(p.detail).toContain('body.ruleSet.mobileFeeCents');
+  it('echoes a caller’s UUID request id and puts it in problem details', async () => {
+    const rid = '0190a000-0000-7000-8000-00000000abcd';
+    const res = await app.request('/v1/me', { headers: { 'x-request-id': rid } });
+    expect(res.headers.get('x-request-id')).toBe(rid);
+    expect((await problemOf(res)).correlationId).toBe(rid);
   });
 
   it('returns RFC 9457 problem details for unknown routes', async () => {
     const res = await app.request('/v1/nope');
     expect(res.status).toBe(404);
-    expect(ProblemDetails.parse(await res.json()).code).toBe('api.not_found');
+    expect((await problemOf(res)).code).toBe('api.not_found');
+  });
+});
+
+describe('sign-in', () => {
+  it('asks for sign-in when there is no token', async () => {
+    const res = await app.request('/v1/me');
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toBe('Bearer');
+    expect((await problemOf(res)).code).toBe('auth.required');
+  });
+
+  it('rejects an invalid token', async () => {
+    const res = await app.request('/v1/me', { headers: { authorization: 'Bearer forged' } });
+    expect(res.status).toBe(401);
+    expect((await problemOf(res)).code).toBe('auth.invalid');
+  });
+
+  it('answers 503, not 401, when the identity provider is unreachable', async () => {
+    const { IdentityUnavailableError } = await import('@lugsy/identity');
+    const down = makeTestApp({ identity: { verify: () => Promise.reject(new IdentityUnavailableError(new Error('ECONNREFUSED'))) } });
+    const res = await down.app.request('/v1/me', { headers: headers('owner') });
+    expect(res.status).toBe(503);
+    expect((await problemOf(res)).code).toBe('auth.unavailable');
+  });
+});
+
+describe('/v1/me', () => {
+  it('returns the user and their active organizations', async () => {
+    const res = await app.request('/v1/me', { headers: headers('owner') });
+    expect(res.status).toBe(200);
+    const me = Me.parse(await res.json());
+    expect(me.user).toEqual({ id: ids.owner, email: 'ola@alpha.test', displayName: 'Ola Owner' });
+    expect(me.organizations.map((o) => o.name)).toEqual(['Alpha Mobile Tire', 'Bravo Solo', 'Charlie Partners']);
+  });
+
+  it('explains a sign-in that has no profile yet', async () => {
+    const res = await app.request('/v1/me', { headers: headers('ghost') });
+    expect(res.status).toBe(403);
+    expect((await problemOf(res)).code).toBe('auth.no_profile');
+  });
+});
+
+describe('organization access', () => {
+  it('lets an owner preview prices in their organization', async () => {
+    const res = await post(PREVIEW, previewBody, headers('owner', ids.fleet));
+    expect(res.status).toBe(200);
+    expect(PreviewRuleSetResponse.parse(await res.json()).results[0]?.totalCents).toBe(82784);
+  });
+
+  it('requires the organization header', async () => {
+    const res = await post(PREVIEW, previewBody, headers('owner'));
+    expect(res.status).toBe(400);
+    expect((await problemOf(res)).code).toBe('request.org_required');
+    const bad = await post(PREVIEW, previewBody, headers('owner', 'alpha'));
+    expect((await problemOf(bad)).code).toBe('request.org_invalid');
+  });
+
+  it('refuses a user who is not a member', async () => {
+    const res = await post(PREVIEW, previewBody, headers('stranger', ids.fleet));
+    expect(res.status).toBe(403);
+    expect((await problemOf(res)).code).toBe('auth.not_member');
+  });
+
+  it('refuses a member without the permission and names it', async () => {
+    const res = await post(PREVIEW, previewBody, headers('tech', ids.fleet));
+    expect(res.status).toBe(403);
+    const p = await problemOf(res);
+    expect(p.code).toBe('auth.permission_denied');
+    expect(p.detail).toContain('pricing.preview');
+  });
+
+  it('refuses a suspended organization', async () => {
+    const res = await post(PREVIEW, previewBody, headers('owner', ids.suspended));
+    expect((await problemOf(res)).code).toBe('org.inactive');
+  });
+
+  it('rejects a body that breaks the contract with 422 problem details', async () => {
+    const res = await post(PREVIEW, { ruleSet: { ...rules, mobileFeeCents: 29.5 }, samples: [] }, headers('owner', ids.fleet));
+    expect(res.status).toBe(422);
+    expect(res.headers.get('content-type')).toContain('application/problem+json');
+    const p = await problemOf(res);
+    expect(p.code).toBe('request.invalid');
+    expect(p.detail).toContain('body.ruleSet.mobileFeeCents');
+  });
+
+  it('rejects bodies over 1 MB', async () => {
+    const res = await post(PREVIEW, { pad: 'x'.repeat(1024 * 1024) }, headers('owner', ids.fleet));
+    expect(res.status).toBe(413);
   });
 });

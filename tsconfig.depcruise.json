@@ -1,1 +1,1 @@
-{ "extends": "./tsconfig.base.json", "compilerOptions": { "noEmit": true }, "include": ["apps", "modules", "engines", "packages"] }
+{ "extends": "./tsconfig.base.json", "compilerOptions": { "noEmit": true }, "include": ["apps", "modules", "engines", "adapters", "packages"] }

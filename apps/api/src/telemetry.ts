@@ -1,0 +1,11 @@
+/**
+ * Traces and metrics through the OpenTelemetry API. Without an SDK registered these are no-ops;
+ * the hosting setup registers an exporter (open decision: hosting) and nothing here changes.
+ */
+import { metrics, trace } from '@opentelemetry/api';
+
+export const tracer = trace.getTracer('@lugsy/api');
+const meter = metrics.getMeter('@lugsy/api');
+
+export const requestCount = meter.createCounter('lugsy.api.requests', { description: 'API requests by operation and status' });
+export const requestDuration = meter.createHistogram('lugsy.api.request.duration', { description: 'API request duration', unit: 'ms' });

@@ -1,0 +1,68 @@
+/**
+ * The access vocabulary. Every permission a role can hold and every feature a plan can switch on
+ * is listed here, so a typo in an endpoint, a role or a plan fails to compile.
+ * Roles and plans themselves are data (core.roles, core.plans); only the words live in code.
+ */
+export const PERMISSIONS = [
+  // Organization and people
+  'org.manage',
+  'members.manage',
+  // Customers and quotes
+  'customers.read',
+  'customers.manage',
+  'quotes.create',
+  // Pricing (Service Studio)
+  'pricing.preview',
+  'pricing.publish',
+  // Jobs (the lifecycle permissions match jobs.transitions)
+  'jobs.read',
+  'jobs.book',
+  'jobs.assign',
+  'jobs.work',
+  'jobs.manage',
+  'jobs.close',
+  // Dispatch and vans
+  'dispatch.view',
+  'dispatch.manage',
+  'vans.manage',
+  // Supply
+  'supply.read',
+  'supply.order',
+  'supply.receive',
+  // Money
+  'money.read',
+  'money.capture',
+  'money.refund',
+  // Intelligence
+  'intel.read',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const FEATURES = [
+  'dispatch_board',
+  'service_studio',
+  'network_jobs',
+  'own_brand_booking',
+  'org_units',
+  'custom_roles',
+  'sso',
+  'api_keys',
+  'webhooks',
+  'dedicated_cell',
+] as const;
+export type Feature = (typeof FEATURES)[number];
+
+/**
+ * Who may call an endpoint:
+ * - 'public': anyone, no sign-in.
+ * - 'authenticated': any signed-in user; no organization selected.
+ * - a Permission: a signed-in member of the selected organization whose roles grant it.
+ */
+export type EndpointPermission = 'public' | 'authenticated' | Permission;
+export type EndpointScope = 'public' | 'user' | 'org';
+
+export const scopeOf = (permission: EndpointPermission): EndpointScope =>
+  permission === 'public' ? 'public' : permission === 'authenticated' ? 'user' : 'org';
+
+/** Header that selects the organization for org-scoped calls. */
+export const ORG_HEADER = 'Lugsy-Org-Id';
