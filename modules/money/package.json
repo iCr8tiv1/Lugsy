@@ -1,0 +1,26 @@
+{
+  "name": "@lugsy/money",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/public.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
+    "test:db": "vitest run test/money.pg.test.ts"
+  },
+  "dependencies": {
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/core": "workspace:*",
+    "@lugsy/jobs": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@lugsy/booking": "workspace:*",
+    "@lugsy/catalog": "workspace:*",
+    "@lugsy/dispatch": "workspace:*",
+    "@lugsy/quote": "workspace:*",
+    "@types/pg": "^8.11.10",
+    "pg": "^8.13.1"
+  }
+}

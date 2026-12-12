@@ -18,6 +18,8 @@
     "@lugsy/dispatch": "workspace:*",
     "@lugsy/identity": "workspace:*",
     "@lugsy/jobs": "workspace:*",
+    "@lugsy/money": "workspace:*",
+    "@lugsy/payments-adapter": "workspace:*",
     "@lugsy/quote": "workspace:*",
     "@opentelemetry/api": "^1.9.0",
     "hono": "^4.6.14",

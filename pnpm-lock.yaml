@@ -45,6 +45,12 @@ importers:
         specifier: ^6.1.3
         version: 6.3.1
 
+  adapters/payments:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+
   apps/api:
     dependencies:
       '@hono/node-server':
@@ -71,6 +77,12 @@ importers:
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../../modules/jobs
+      '@lugsy/money':
+        specifier: workspace:*
+        version: link:../../modules/money
+      '@lugsy/payments-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/payments
       '@lugsy/quote':
         specifier: workspace:*
         version: link:../../modules/quote
@@ -108,6 +120,12 @@ importers:
       '@lugsy/core':
         specifier: workspace:*
         version: link:../../modules/core
+      '@lugsy/money':
+        specifier: workspace:*
+        version: link:../../modules/money
+      '@lugsy/payments-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/payments
       '@opentelemetry/api':
         specifier: ^1.9.0
         version: 1.10.0
@@ -118,6 +136,21 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@lugsy/booking':
+        specifier: workspace:*
+        version: link:../../modules/booking
+      '@lugsy/catalog':
+        specifier: workspace:*
+        version: link:../../modules/catalog
+      '@lugsy/dispatch':
+        specifier: workspace:*
+        version: link:../../modules/dispatch
+      '@lugsy/jobs':
+        specifier: workspace:*
+        version: link:../../modules/jobs
+      '@lugsy/quote':
+        specifier: workspace:*
+        version: link:../../modules/quote
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.8
@@ -246,6 +279,40 @@ importers:
       '@lugsy/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+
+  modules/money:
+    dependencies:
+      '@lugsy/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lugsy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@lugsy/jobs':
+        specifier: workspace:*
+        version: link:../jobs
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@lugsy/booking':
+        specifier: workspace:*
+        version: link:../booking
+      '@lugsy/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@lugsy/dispatch':
+        specifier: workspace:*
+        version: link:../dispatch
+      '@lugsy/quote':
+        specifier: workspace:*
+        version: link:../quote
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1

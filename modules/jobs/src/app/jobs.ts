@@ -371,3 +371,30 @@ export async function getJobSite(tx: Tx, principal: Principal, jobId: string): P
   const site = await bookingJobSite(tx, { customerId: job.customer_id, vehicleId: job.vehicle_id, locationId: job.location_id });
   return site ? { ok: true, site } : { ok: false, reason: 'not_found' };
 }
+
+// For payments ---------------------------------------------------------------
+
+/** What payments need to know about a job: status, total, and line totals by kind. No principal needed. */
+export async function jobPaymentFacts(
+  tx: Tx,
+  jobId: string,
+): Promise<{ status: JobStatus; totalCents: number; currency: string; lines: Array<{ kind: Job['lines'][number]['kind']; totalCents: number }> } | null> {
+  const { rows } = await tx.query<{ status: JobStatus; total_cents: string; currency: string }>('select status, total_cents, currency from jobs.jobs where id = $1', [jobId]);
+  const job = rows[0];
+  if (!job) return null;
+  const lines = await tx.query<{ kind: Job['lines'][number]['kind']; total_cents: string }>('select kind, total_cents from jobs.job_lines where job_id = $1 order by position', [jobId]);
+  return { status: job.status, totalCents: Number(job.total_cents), currency: job.currency, lines: lines.rows.map((l) => ({ kind: l.kind, totalCents: Number(l.total_cents) })) };
+}
+
+/**
+ * Marks an installed job paid. Only the money module calls this, when a payment is captured: it is the
+ * one way a job reaches "paid" (the transitions endpoint reserves it).
+ */
+export async function markPaid(tx: Tx, jobId: string): Promise<'paid' | 'already_paid' | 'not_installed' | 'not_found'> {
+  const row = await lock(tx, jobId);
+  if (!row) return 'not_found';
+  if (row.status === 'paid' || row.status === 'closed') return 'already_paid';
+  if (row.status !== 'installed') return 'not_installed';
+  await transition(tx, jobId, 'paid', row.version, { code: 'payment_captured' });
+  return 'paid';
+}

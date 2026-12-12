@@ -2,12 +2,15 @@ import pg from 'pg';
 import { createPgWorkerDb } from '@lugsy/core';
 import { loadConfig } from './config';
 import { createMonitor } from './monitor';
-import { consumers } from './consumers';
+import { paymentsProviderFrom } from '@lugsy/payments-adapter';
+import { buildConsumers } from './consumers';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
 import { purged } from './telemetry';
 
 const config = loadConfig(process.env);
+// Throws on a production start with the test provider or missing Stripe keys, before anything runs.
+const consumers = buildConsumers({ payments: paymentsProviderFrom(config) });
 const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX });
 const db = createPgWorkerDb(pool);
 const stop = new AbortController();

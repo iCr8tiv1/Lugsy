@@ -124,3 +124,24 @@ describe('organization access', () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe('payment webhook', () => {
+  const post = (app: ReturnType<typeof makeTestApp>['app'], body: string, extra: Record<string, string>) =>
+    app.request('/webhooks/payments', { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body });
+
+  it('refuses a delivery without a valid, fresh signature, with no sign-in asked for', async () => {
+    const { app, payments, clock } = makeTestApp();
+    const hook = payments.paymentWebhook('test_pi_unknown', 'succeeded', clock.now);
+    expect((await post(app, hook.rawBody, {})).status).toBe(400);
+    expect((await post(app, hook.rawBody, { 'stripe-signature': 't=1,v1=00' })).status).toBe(400);
+    clock.now += 6 * 60_000;
+    const stale = await post(app, hook.rawBody, hook.headers);
+    expect([stale.status, ProblemDetails.parse(await stale.json()).code]).toEqual([400, 'webhook.invalid_signature']);
+  });
+
+  it('acknowledges events LUGSY does not act on, and events that name no organization', async () => {
+    const { app, payments, clock } = makeTestApp();
+    const unknown = payments.paymentWebhook('test_pi_nobody', 'succeeded', clock.now); // never created here, so no org in its metadata
+    expect(await (await post(app, unknown.rawBody, unknown.headers)).json()).toEqual({ received: true, result: 'no_organization' });
+  });
+});

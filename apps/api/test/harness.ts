@@ -1,4 +1,5 @@
 import { createMemoryTenancy, type MemoryFixture } from '@lugsy/core/testing';
+import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
 import type { IdentityVerifier } from '@lugsy/identity';
 import { createApp } from '../src/app';
 import type { ApiDeps } from '../src/deps';
@@ -47,19 +48,23 @@ export const fixture: MemoryFixture = {
   ],
 };
 
+export const TEST_WEBHOOK_SECRET = 'whsec_api_test_secret_0001';
+
 export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
   const clock = { now: 1_800_000_000_000 };
+  const payments = createTestPaymentsProvider({ webhookSecret: TEST_WEBHOOK_SECRET });
   const tenancy = createMemoryTenancy(fixture);
   const deps: ApiDeps = {
     identity,
     tenancy,
+    payments: payments.provider,
     rateLimiter: createMemoryRateLimiter(),
     limits: { ipPerMinute: 120, userPerMinute: 600 },
     trustProxy: false,
     now: () => clock.now,
     ...overrides,
   };
-  return { app: createApp(deps), deps, tenancy, clock };
+  return { app: createApp(deps), deps, tenancy, clock, payments };
 }
 
 export const headers = (who?: Who, orgId?: string, extra: Record<string, string> = {}): Record<string, string> => ({
