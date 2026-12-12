@@ -58,7 +58,7 @@ create table booking.online_bookings (
   check (window_end > window_start),
   check (status <> 'confirmed' or (customer_id is not null and job_id is not null and confirmed_at is not null and details is null))
 );
-create index online_bookings_retention_idx on booking.online_bookings (created_at) where details is not null and status <> 'confirmed';
+create index online_bookings_awaiting_idx on booking.online_bookings (expires_at) where status = 'awaiting_card';
 create index online_bookings_customer_idx on booking.online_bookings (org_id, customer_id) where customer_id is not null;
 select core.apply_tenant_rules('booking.online_bookings');
 grant select, insert, update on booking.online_bookings to lugsy_app;
