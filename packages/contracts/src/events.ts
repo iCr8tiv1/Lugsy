@@ -21,8 +21,13 @@ export const JobStatus = z.enum([
 ]);
 export type JobStatus = z.infer<typeof JobStatus>;
 
-/** job.status_changed, version 1 */
-export const JobStatusChangedV1 = z.object({ to: JobStatus, version: z.number().int().positive(), reason: z.record(z.string(), z.unknown()).optional() });
+/** job.status_changed, version 1. `from` is present on events written since migration 0011. */
+export const JobStatusChangedV1 = z.object({
+  from: JobStatus.optional(),
+  to: JobStatus,
+  version: z.number().int().positive(),
+  reason: z.object({ code: z.string() }).partial().optional(),
+});
 export type JobStatusChangedV1 = z.infer<typeof JobStatusChangedV1>;
 
 /**
@@ -88,6 +93,21 @@ export const QuoteCreatedV1 = z.object({
 /** quote.accepted / quote.voided, version 1 */
 export const QuoteDecidedV1 = z.object({ quoteId: uuid, customerId: uuid, version: z.number().int().positive() });
 
+/** job.created, version 1 */
+export const JobCreatedV1 = z.object({
+  jobId: uuid,
+  quoteId: uuid,
+  customerId: uuid,
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+  currency: CurrencyCode,
+  totalCents: z.number().int(),
+});
+/** job.assigned, version 1 */
+export const JobAssignedV1 = z.object({ jobId: uuid, userId: uuid, previousUserId: uuid.nullable(), version: z.number().int().positive() });
+/** job.rescheduled, version 1 */
+export const JobRescheduledV1 = z.object({ jobId: uuid, windowStart: z.string().datetime(), windowEnd: z.string().datetime(), version: z.number().int().positive() });
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -104,6 +124,9 @@ export const EVENTS = {
   'quote.created': { version: 1, payload: QuoteCreatedV1 },
   'quote.accepted': { version: 1, payload: QuoteDecidedV1 },
   'quote.voided': { version: 1, payload: QuoteDecidedV1 },
+  'job.created': { version: 1, payload: JobCreatedV1 },
+  'job.assigned': { version: 1, payload: JobAssignedV1 },
+  'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;

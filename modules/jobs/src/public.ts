@@ -1,0 +1,16 @@
+/**
+ * Public interface of the jobs module: jobs booked from quotes and moved through their lifecycle.
+ */
+export {
+  createJob,
+  getJob,
+  listJobs,
+  transitionJob,
+  assignJob,
+  rescheduleJob,
+  type CreateJobResult,
+  type TransitionResult,
+  type AssignResult,
+  type RescheduleResult,
+} from './app/jobs';
+export { decideTransition, nextStatuses, type TransitionRule, type TransitionDecision } from './domain/transitions';

@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Customer, CustomerDetail, CustomerPage, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList } from '@lugsy/contracts';
+import { Customer, CustomerDetail, CustomerPage, Job, JobPage, Location, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { fixture, headers, ids, makeTestApp } from './harness';
@@ -211,5 +211,51 @@ describe('price lists and quotes through the API', () => {
     const res = await send('POST', '/v1/quotes', 'owner', ids.solo, { customerId: c.id, tire: { description: 'Some tire', unitPriceCents: 9000 }, tireCount: 2 }, 'solo-quote-02');
     expect(res.status).toBe(409);
     expect(await codeOf(res)).toBe('pricing.no_published_price_list');
+  });
+});
+
+describe('jobs through the API', () => {
+  const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+  it('books an accepted quote, assigns it, and the technician works it', async () => {
+    const c = Customer.parse(await (await send('POST', '/v1/customers', 'owner', ids.fleet, { name: 'Job Through Api' }, 'job-0000001')).json());
+    const v = Vehicle.parse(await (await send('POST', `/v1/customers/${c.id}/vehicles`, 'owner', ids.fleet, { make: 'Honda', model: 'Pilot' }, 'job-0000002')).json());
+    const l = Location.parse(await (await send('POST', `/v1/customers/${c.id}/locations`, 'owner', ids.fleet, { address, lat: 42.35, lng: -71.05 }, 'job-0000003')).json());
+    const q = Quote.parse(await (await send('POST', '/v1/quotes', 'owner', ids.fleet, { customerId: c.id, vehicleId: v.id, tire: { description: 'Pirelli Scorpion 245/60R18', unitPriceCents: 19900 }, tireCount: 4 }, 'job-0000004')).json());
+    await send('POST', `/v1/quotes/${q.id}/accept`, 'owner', ids.fleet, { version: 1 }, 'job-0000005');
+
+    const window = { start: hours(30), end: hours(32) };
+    const created = await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window }, 'job-0000006');
+    expect(created.status).toBe(201);
+    const job = Job.parse(await created.json());
+    expect(job).toMatchObject({ status: 'booked', totalCents: q.totalCents, window });
+
+    const again = await send('POST', '/v1/jobs', 'owner', ids.fleet, { quoteId: q.id, locationId: l.id, window }, 'job-0000007');
+    expect(await codeOf(again)).toBe('job.quote_already_booked');
+
+    const assigned = Job.parse(await (await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', ids.fleet, { version: job.version, userId: ids.tech }, 'job-0000008')).json());
+    expect(assigned).toMatchObject({ status: 'assigned', assignedUserId: ids.tech });
+
+    const techView = Job.parse(await (await send('GET', `/v1/jobs/${job.id}`, 'tech', ids.fleet)).json());
+    expect(techView.nextStatuses).toEqual(['en_route']);
+    const enRoute = await send('POST', `/v1/jobs/${job.id}/transitions`, 'tech', ids.fleet, { to: 'en_route', version: techView.version }, 'job-0000009');
+    expect(Job.parse(await enRoute.json()).status).toBe('en_route');
+
+    const mine = JobPage.parse(await (await send('GET', `/v1/jobs?assignedTo=me&from=${encodeURIComponent(hours(29))}`, 'tech', ids.fleet)).json());
+    expect(mine.items.map((j) => j.id)).toContain(job.id);
+  });
+
+  it('names the problem with a move: missing reason, reserved status, or not allowed', async () => {
+    const page = JobPage.parse(await (await send('GET', '/v1/jobs?status=en_route', 'owner', ids.fleet)).json());
+    const job = page.items[0];
+    if (!job) throw new Error('no job');
+    const noReason = await send('POST', `/v1/jobs/${job.id}/transitions`, 'owner', ids.fleet, { to: 'on_hold', version: job.version }, 'move-0000001');
+    expect(noReason.status).toBe(422);
+    expect(ProblemDetails.parse(await noReason.json()).detail).toContain('needs a reason');
+    const paid = await send('POST', `/v1/jobs/${job.id}/transitions`, 'owner', ids.fleet, { to: 'paid', version: job.version }, 'move-0000002');
+    expect(await codeOf(paid)).toBe('job.transition_not_allowed');
+    const tech = await send('POST', `/v1/jobs/${job.id}/transitions`, 'tech', ids.fleet, { to: 'on_hold', version: job.version, reason: 'weather' }, 'move-0000003');
+    expect(tech.status).toBe(403);
+    expect(ProblemDetails.parse(await tech.json()).detail).toContain('jobs.manage');
   });
 });
