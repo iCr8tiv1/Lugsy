@@ -135,6 +135,9 @@ importers:
       '@lugsy/core':
         specifier: workspace:*
         version: link:../../modules/core
+      '@lugsy/dispatch':
+        specifier: workspace:*
+        version: link:../../modules/dispatch
       '@lugsy/distributors-adapter':
         specifier: workspace:*
         version: link:../../adapters/distributors
@@ -163,9 +166,6 @@ importers:
       '@lugsy/catalog':
         specifier: workspace:*
         version: link:../../modules/catalog
-      '@lugsy/dispatch':
-        specifier: workspace:*
-        version: link:../../modules/dispatch
       '@lugsy/quote':
         specifier: workspace:*
         version: link:../../modules/quote
@@ -178,6 +178,8 @@ importers:
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
+
+  engines/dispatch: {}
 
   engines/quote:
     dependencies:
@@ -256,6 +258,9 @@ importers:
       '@lugsy/core':
         specifier: workspace:*
         version: link:../core
+      '@lugsy/dispatch-engine':
+        specifier: workspace:*
+        version: link:../../engines/dispatch
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../jobs

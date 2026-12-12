@@ -467,3 +467,29 @@ export async function getJobSite(tx: Tx, refs: { customerId: string; vehicleId: 
     location: location && { id: location.id, label: location.label, address: location.address, lat: location.lat, lng: location.lng, siteNotes: location.siteNotes },
   };
 }
+
+/**
+ * Where jobs are and what wheels they need, for route planning: each location's point and city, and
+ * each vehicle's tire sizes. A location of an erased customer has no point (its address is gone).
+ */
+export async function planningFacts(
+  tx: Tx,
+  refs: { locationIds: readonly string[]; vehicleIds: readonly string[] },
+): Promise<{ locations: Map<string, { lat: number; lng: number; city: string }>; vehicles: Map<string, { frontTireSize: string | null; rearTireSize: string | null }> }> {
+  const locations = new Map<string, { lat: number; lng: number; city: string }>();
+  const vehicles = new Map<string, { frontTireSize: string | null; rearTireSize: string | null }>();
+  if (refs.locationIds.length > 0) {
+    const l = await tx.query<{ id: string; lat: number; lng: number; city: string }>(
+      `select l.id, extensions.st_y(l.point::extensions.geometry) as lat, extensions.st_x(l.point::extensions.geometry) as lng, l.address->>'city' as city
+         from booking.locations l join booking.customers c on c.id = l.customer_id
+        where l.id = any($1::uuid[]) and c.erased_at is null`,
+      [refs.locationIds],
+    );
+    for (const r of l.rows) locations.set(r.id, { lat: r.lat, lng: r.lng, city: r.city ?? '' });
+  }
+  if (refs.vehicleIds.length > 0) {
+    const v = await tx.query<{ id: string; front_tire_size: string | null; rear_tire_size: string | null }>('select id, front_tire_size, rear_tire_size from booking.vehicles where id = any($1::uuid[])', [refs.vehicleIds]);
+    for (const r of v.rows) vehicles.set(r.id, { frontTireSize: r.front_tire_size, rearTireSize: r.rear_tire_size });
+  }
+  return { locations, vehicles };
+}

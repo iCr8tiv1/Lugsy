@@ -1,3 +1,4 @@
+import { assignPlannedJob } from '@lugsy/dispatch';
 import { jobIdsForCustomer } from '@lugsy/jobs';
 import { processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
 import { autoOrderTiresForJob, cancelOrderForCancelledJob, type Distributors } from '@lugsy/supply';
@@ -26,6 +27,14 @@ export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
       handle: async (event, ctx) => {
         if (event.payload.to !== 'booked' || event.payload.from === 'rescheduled') return;
         await autoOrderTiresForJob(ctx.tx, deps.distributors, event.aggregate.id);
+      },
+    }),
+    /** Tires in for a job the current plan has routed: give it to that route's technician. */
+    defineConsumer({
+      name: 'dispatch.assign_planned',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        if (event.payload.to === 'tires_received') await assignPlannedJob(ctx.tx, event.aggregate.id);
       },
     }),
     /** A cancelled job's tire order is cancelled too, if the tires have not arrived. */

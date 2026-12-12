@@ -7,6 +7,10 @@ export {
   jobsNeedingTime,
   jobIdsForCustomer,
   jobSupplyFacts,
+  jobsForPlanning,
+  jobsOnDay,
+  assignFromPlan,
+  type PlanAssignResult,
   markTiresOrdered,
   markTiresReceived,
   type BookQuoteResult,
@@ -28,4 +32,4 @@ export {
   type RescheduleResult,
 } from './app/jobs';
 export { decideTransition, nextStatuses, type TransitionRule, type TransitionDecision } from './domain/transitions';
-export { openException, listExceptions, resolveException, resolveOpenException, type ResolveResult } from './app/exceptions';
+export { openException, listExceptions, resolveException, resolveOpenException, openExceptionCodes, type ResolveResult } from './app/exceptions';

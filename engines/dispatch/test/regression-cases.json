@@ -1,0 +1,439 @@
+[
+  {
+    "name": "One van, a full morning of nearby jobs",
+    "settings": {
+      "averageSpeedKmh": 40,
+      "roadFactor": 1.3,
+      "serviceMinutesBase": 25,
+      "serviceMinutesPerTire": 10,
+      "bufferMinutes": 5
+    },
+    "shifts": [
+      {
+        "shiftId": "a",
+        "userId": "u-a",
+        "vanId": "v-a",
+        "start": 1803992400000,
+        "end": 1804021200000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "jobId": "j1",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.373,
+          "lng": -71.119
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "j2",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.387,
+          "lng": -71.099
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "j3",
+        "windowStart": 1803999600000,
+        "windowEnd": 1804006800000,
+        "location": {
+          "lat": 42.418,
+          "lng": -71.106
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "j4",
+        "windowStart": 1803999600000,
+        "windowEnd": 1804006800000,
+        "location": {
+          "lat": 42.373,
+          "lng": -71.119
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "j5",
+        "windowStart": 1804006800000,
+        "windowEnd": 1804014000000,
+        "location": {
+          "lat": 42.332,
+          "lng": -71.121
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      }
+    ],
+    "expected": {
+      "routes": [
+        {
+          "shiftId": "a",
+          "jobs": [
+            "j2",
+            "j1",
+            "j4",
+            "j3",
+            "j5"
+          ]
+        }
+      ],
+      "unplaced": []
+    }
+  },
+  {
+    "name": "Two vans split north and south",
+    "settings": {
+      "averageSpeedKmh": 40,
+      "roadFactor": 1.3,
+      "serviceMinutesBase": 25,
+      "serviceMinutesPerTire": 10,
+      "bufferMinutes": 5
+    },
+    "shifts": [
+      {
+        "shiftId": "a",
+        "userId": "u-a",
+        "vanId": "v-a",
+        "start": 1803992400000,
+        "end": 1804021200000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      },
+      {
+        "shiftId": "b",
+        "userId": "u-b",
+        "vanId": "v-b",
+        "start": 1803992400000,
+        "end": 1804021200000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "jobId": "n1",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.418,
+          "lng": -71.106
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "s1",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.252,
+          "lng": -71.002
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "n2",
+        "windowStart": 1803999600000,
+        "windowEnd": 1804006800000,
+        "location": {
+          "lat": 42.408,
+          "lng": -71.012
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "s2",
+        "windowStart": 1803999600000,
+        "windowEnd": 1804006800000,
+        "location": {
+          "lat": 42.222,
+          "lng": -71
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "n3",
+        "windowStart": 1804006800000,
+        "windowEnd": 1804014000000,
+        "location": {
+          "lat": 42.387,
+          "lng": -71.099
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "s3",
+        "windowStart": 1804006800000,
+        "windowEnd": 1804014000000,
+        "location": {
+          "lat": 42.3,
+          "lng": -71.06
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      }
+    ],
+    "expected": {
+      "routes": [
+        {
+          "shiftId": "a",
+          "jobs": [
+            "n1",
+            "n2",
+            "n3"
+          ]
+        },
+        {
+          "shiftId": "b",
+          "jobs": [
+            "s1",
+            "s2",
+            "s3"
+          ]
+        }
+      ],
+      "unplaced": []
+    }
+  },
+  {
+    "name": "A small van leaves a big wheel to the truck",
+    "settings": {
+      "averageSpeedKmh": 40,
+      "roadFactor": 1.3,
+      "serviceMinutesBase": 25,
+      "serviceMinutesPerTire": 10,
+      "bufferMinutes": 5
+    },
+    "shifts": [
+      {
+        "shiftId": "small",
+        "userId": "u-small",
+        "vanId": "v-small",
+        "start": 1803992400000,
+        "end": 1804021200000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        },
+        "maxRimIn": 18
+      },
+      {
+        "shiftId": "truck",
+        "userId": "u-truck",
+        "vanId": "v-truck",
+        "start": 1803992400000,
+        "end": 1804021200000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "jobId": "car",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.337,
+          "lng": -71.209
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "pickup",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.376,
+          "lng": -71.236
+        },
+        "rimIn": 20,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "car2",
+        "windowStart": 1803999600000,
+        "windowEnd": 1804006800000,
+        "location": {
+          "lat": 42.332,
+          "lng": -71.121
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      }
+    ],
+    "expected": {
+      "routes": [
+        {
+          "shiftId": "small",
+          "jobs": [
+            "car",
+            "car2"
+          ]
+        },
+        {
+          "shiftId": "truck",
+          "jobs": [
+            "pickup"
+          ]
+        }
+      ],
+      "unplaced": []
+    }
+  },
+  {
+    "name": "An assigned job stays, an overbooked window spills over",
+    "settings": {
+      "averageSpeedKmh": 40,
+      "roadFactor": 1.3,
+      "serviceMinutesBase": 25,
+      "serviceMinutesPerTire": 10,
+      "bufferMinutes": 5
+    },
+    "shifts": [
+      {
+        "shiftId": "a",
+        "userId": "u-a",
+        "vanId": "v-a",
+        "start": 1803992400000,
+        "end": 1804014000000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      },
+      {
+        "shiftId": "b",
+        "userId": "u-b",
+        "vanId": "v-b",
+        "start": 1803999600000,
+        "end": 1804014000000,
+        "home": {
+          "lat": 42.36,
+          "lng": -71.06
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "jobId": "kept",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.252,
+          "lng": -71.002
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": "u-b"
+      },
+      {
+        "jobId": "x1",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.373,
+          "lng": -71.119
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "x2",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.337,
+          "lng": -71.209
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "x3",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.408,
+          "lng": -71.012
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      },
+      {
+        "jobId": "x4",
+        "windowStart": 1803992400000,
+        "windowEnd": 1803999600000,
+        "location": {
+          "lat": 42.222,
+          "lng": -71
+        },
+        "rimIn": 17,
+        "tireCount": 4,
+        "assignedUserId": null
+      }
+    ],
+    "expected": {
+      "routes": [
+        {
+          "shiftId": "a",
+          "jobs": [
+            "x2",
+            "x1"
+          ]
+        },
+        {
+          "shiftId": "b",
+          "jobs": [
+            "kept"
+          ]
+        }
+      ],
+      "unplaced": [
+        "x3",
+        "x4"
+      ]
+    }
+  }
+]

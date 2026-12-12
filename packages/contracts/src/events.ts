@@ -131,6 +131,11 @@ export const ShiftUpdatedV1 = z.object({
 /** shift.cancelled / shift.clocked_in / shift.clocked_out, version 1 */
 export const ShiftChangedV1 = z.object({ shiftId: uuid, userId: uuid, version: z.number().int().positive() });
 
+/** dispatch.plan_built, version 1 */
+export const DispatchPlanBuiltV1 = z.object({ planId: uuid, serviceDate: z.iso.date(), number: z.number().int(), trigger: z.enum(['manual', 'scheduled']), routes: z.number().int(), stops: z.number().int(), unplaced: z.number().int(), assigned: z.number().int() });
+/** dispatch.settings_updated, version 1 */
+export const DispatchSettingsUpdatedV1 = z.object({ autoPlan: z.boolean(), autoAssign: z.boolean(), version: z.number().int() });
+
 /** supply.account_added, version 1 */
 export const SupplyAccountAddedV1 = z.object({ accountId: uuid, distributorKey: z.string(), isDefault: z.boolean() });
 /** supply.location_added, version 1 */
@@ -209,6 +214,8 @@ export const EVENTS = {
   'job.assigned': { version: 1, payload: JobAssignedV1 },
   'job.rescheduled': { version: 1, payload: JobRescheduledV1 },
   'job.status_changed': { version: 1, payload: JobStatusChangedV1 },
+  'dispatch.plan_built': { version: 1, payload: DispatchPlanBuiltV1 },
+  'dispatch.settings_updated': { version: 1, payload: DispatchSettingsUpdatedV1 },
   'supply.account_added': { version: 1, payload: SupplyAccountAddedV1 },
   'supply.location_added': { version: 1, payload: SupplyLocationAddedV1 },
   'supply.order_placed': { version: 1, payload: SupplyOrderPlacedV1 },

@@ -461,3 +461,63 @@ export async function markTiresReceived(tx: Tx, jobId: string): Promise<boolean>
   await transition(tx, jobId, 'tires_received', row.version, { code: 'tires_received' });
   return true;
 }
+
+// Route planning ------------------------------------------------------------
+
+/** Jobs that need a technician on a day: window in [from, to), not yet worked, with what planning needs. */
+export async function jobsForPlanning(tx: Tx, range: { from: string; to: string }): Promise<
+  Array<{ id: string; status: JobStatus; windowStart: string; windowEnd: string; assignedUserId: string | null; locationId: string; vehicleId: string; tireCount: number; version: number }>
+> {
+  const { rows } = await tx.query<{
+    id: string; status: JobStatus; window_start: Date; window_end: Date; assigned_user_id: string | null; location_id: string; vehicle_id: string; tire_count: string | null; version: number;
+  }>(
+    `select j.id, j.status, j.window_start, j.window_end, j.assigned_user_id, j.location_id, j.vehicle_id, j.version,
+            (select sum(quantity) from jobs.job_lines l where l.job_id = j.id and l.kind = 'tire') as tire_count
+       from jobs.jobs j
+      where j.status = any($1::text[]) and j.window_start >= $2::timestamptz and j.window_start < $3::timestamptz
+      order by j.window_start, j.id`,
+    [PLANNABLE, range.from, range.to],
+  );
+  return rows.map((r) => ({
+    id: r.id, status: r.status, windowStart: r.window_start.toISOString(), windowEnd: r.window_end.toISOString(), assignedUserId: r.assigned_user_id,
+    locationId: r.location_id, vehicleId: r.vehicle_id, tireCount: Number(r.tire_count ?? 0), version: r.version,
+  }));
+}
+
+/** Every job with its window on a day, whatever stage it is at (for the board), except cancelled and failed. */
+export async function jobsOnDay(
+  tx: Tx,
+  range: { from: string; to: string },
+): Promise<Array<{ id: string; status: JobStatus; windowStart: string; windowEnd: string; assignedUserId: string | null; locationId: string }>> {
+  const { rows } = await tx.query<{ id: string; status: JobStatus; window_start: Date; window_end: Date; assigned_user_id: string | null; location_id: string }>(
+    `select id, status, window_start, window_end, assigned_user_id, location_id from jobs.jobs
+      where status not in ('draft', 'cancelled', 'failed') and window_start >= $1::timestamptz and window_start < $2::timestamptz
+      order by window_start, id`,
+    [range.from, range.to],
+  );
+  return rows.map((r) => ({ id: r.id, status: r.status, windowStart: r.window_start.toISOString(), windowEnd: r.window_end.toISOString(), assignedUserId: r.assigned_user_id, locationId: r.location_id }));
+}
+
+/** Jobs a plan can route: booked and not yet started. */
+const PLANNABLE: readonly JobStatus[] = ['booked', 'tires_ordered', 'tires_received', 'assigned'];
+
+export type PlanAssignResult = { ok: true } | { ok: false; reason: 'not_found' | 'assignee_not_eligible' } | { ok: false; reason: 'not_assignable'; status: string };
+
+/**
+ * Gives a job to the technician a route plan chose, as a system step. The plan has already checked
+ * the shift, the van and the timing (several jobs in one window are fine on a route); this checks the
+ * job can be assigned now and the person may work jobs. A job waiting for tires waits: it is assigned
+ * when they arrive.
+ */
+export async function assignFromPlan(tx: Tx, jobId: string, userId: string, vanId: string | null): Promise<PlanAssignResult> {
+  const row = await lock(tx, jobId);
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (!ASSIGNABLE.includes(row.status)) return { ok: false, reason: 'not_assignable', status: row.status };
+  if (!(await memberCan(tx, userId, 'jobs.work'))) return { ok: false, reason: 'assignee_not_eligible' };
+  if (row.assigned_user_id === userId && row.status === 'assigned' && row.assigned_van_id === vanId) return { ok: true };
+  const updated = await tx.query<{ version: number }>('update jobs.jobs set assigned_user_id = $2, assigned_van_id = $3 where id = $1 returning version', [jobId, userId, vanId]);
+  let version = updated.rows[0]?.version ?? row.version + 1;
+  if (row.status !== 'assigned') version = await transition(tx, jobId, 'assigned', version, { code: 'route_plan' });
+  await emit(tx, 'job.assigned', { type: 'job', id: jobId }, { jobId, userId, previousUserId: row.assigned_user_id, vanId, version });
+  return { ok: true };
+}

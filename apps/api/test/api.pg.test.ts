@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { Board, DispatchSettings, JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
 import { signWebhook } from '@lugsy/payments-adapter';
@@ -671,5 +671,27 @@ describe('supply through the API', () => {
     const resolved = JobException.parse(await (await send('POST', `/v1/exceptions/${open[0]?.id}/resolve`, 'owner', ids.fleet, { version: 1, outcome: 'dismissed' }, 'exc-res-002')).json());
     expect(resolved.status).toBe('dismissed');
     expect(await codeOf(await send('POST', `/v1/exceptions/${open[0]?.id}/resolve`, 'owner', ids.fleet, { version: 2 }, 'exc-res-003'))).toBe('exception.not_open');
+  });
+});
+
+describe('dispatch board through the API', () => {
+  it('reads and changes planning settings, builds a day’s routes, and shows the board to dispatch only', async () => {
+    const settings = DispatchSettings.parse(await (await send('GET', '/v1/dispatch/settings', 'owner', ids.solo)).json());
+    expect(settings).toMatchObject({ autoPlan: true, planAt: '18:00', version: 0 });
+    const changed = DispatchSettings.parse(await (await send('PUT', '/v1/dispatch/settings', 'owner', ids.solo, { ...settings, version: undefined, planAt: '17:30', serviceMinutesBase: 30 }, 'dsp-set-001')).json());
+    expect(changed).toMatchObject({ planAt: '17:30', serviceMinutesBase: 30, version: 1 });
+    expect(await codeOf(await send('PUT', '/v1/dispatch/settings', 'owner', ids.solo, { ...changed, version: 7 }, 'dsp-set-002'))).toBe('dispatch.settings_version_conflict');
+    expect((await send('PUT', '/v1/dispatch/settings', 'owner', ids.solo, { ...changed, planAt: '25:00' }, 'dsp-set-003')).status).toBe(422);
+
+    const date = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
+    const built = await send('POST', '/v1/dispatch/plans', 'owner', ids.fleet, { date }, 'dsp-plan-001');
+    expect(built.status).toBe(201);
+    const board = Board.parse(await built.json());
+    expect(board).toMatchObject({ date, timeZone: 'America/New_York', plan: { number: 1, trigger: 'manual' } });
+    const again = Board.parse(await (await send('GET', `/v1/dispatch/board?date=${date}`, 'owner', ids.fleet)).json());
+    expect(again.plan?.id).toBe(board.plan?.id);
+    expect((await send('GET', `/v1/dispatch/board?date=${date}`, 'tech', ids.fleet)).status).toBe(403);
+    expect((await send('POST', '/v1/dispatch/plans', 'tech', ids.fleet, { date }, 'dsp-plan-002')).status).toBe(403);
+    expect((await send('GET', '/v1/dispatch/board?date=tomorrow', 'owner', ids.fleet)).status).toBe(422);
   });
 });
