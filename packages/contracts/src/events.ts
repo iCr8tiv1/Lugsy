@@ -10,7 +10,7 @@ export const EventEnvelope = z.object({
   actor: z.object({ kind: z.enum(['user', 'system', 'ai', 'integration']), id: z.string().uuid().optional() }),
   correlationId: z.string().uuid().optional(),
   occurredAt: z.string().datetime(),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 });
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
 
@@ -21,5 +21,5 @@ export const JobStatus = z.enum([
 export type JobStatus = z.infer<typeof JobStatus>;
 
 /** job.status_changed, version 1 */
-export const JobStatusChangedV1 = z.object({ to: JobStatus, version: z.number().int().positive(), reason: z.record(z.unknown()).optional() });
+export const JobStatusChangedV1 = z.object({ to: JobStatus, version: z.number().int().positive(), reason: z.record(z.string(), z.unknown()).optional() });
 export type JobStatusChangedV1 = z.infer<typeof JobStatusChangedV1>;
