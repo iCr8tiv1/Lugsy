@@ -5,6 +5,7 @@ import { ORGANIZATION_KINDS } from '@lugsy/core';
 import { previewRuleSet } from '@lugsy/catalog';
 import type { ApiDeps } from './deps';
 import { ApiError } from './errors';
+import { organizationRoutes, toMyOrganization } from './routes/organizations';
 import { createRouter } from './router';
 import { customerRoutes } from './routes/customers';
 import { pricingRoutes } from './routes/pricing';
@@ -32,11 +33,12 @@ export function createApp(deps: ApiDeps): Hono {
     const profile = await scope.profile();
     if (!profile) throw new ApiError(403, 'auth.no_profile', 'This sign-in has no LUGSY profile yet');
     const orgs = await scope.organizations();
-    return { user: profile, organizations: orgs.map((o) => ({ id: o.orgId, name: o.name, kind: o.kind, roles: o.roleKeys })) };
+    return { user: profile, organizations: orgs.map(toMyOrganization) };
   });
 
   route(endpoints.previewRuleSet, ({ body }) => previewRuleSet(body.ruleSet, body.samples));
 
+  organizationRoutes(route);
   customerRoutes(route);
   pricingRoutes(route);
   quoteRoutes(route);

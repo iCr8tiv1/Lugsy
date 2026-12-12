@@ -22,7 +22,15 @@ export const token = (who: Who) => `token-${who}`;
 const identity: IdentityVerifier = {
   verify: async (t) => {
     const who = t.slice(6) as Who;
-    return t.startsWith('token-') && ['owner', 'tech', 'stranger', 'ghost'].includes(who) ? { userId: ids[who], email: null } : null;
+    if (!t.startsWith('token-') || !['owner', 'tech', 'stranger', 'ghost'].includes(who)) return null;
+    // The owner and the stranger have verified emails; the tech's is unverified, the ghost has none.
+    const emails: Record<Who, { email: string | null; emailVerified: boolean }> = {
+      owner: { email: 'ola@alpha.test', emailVerified: true },
+      stranger: { email: 'sam@stranger.test', emailVerified: true },
+      tech: { email: 'tess@alpha.test', emailVerified: false },
+      ghost: { email: null, emailVerified: false },
+    };
+    return { userId: ids[who], ...emails[who] };
   },
 };
 
@@ -30,8 +38,8 @@ const identity: IdentityVerifier = {
 export const fixture: MemoryFixture = {
   users: [
     { id: ids.owner, email: 'ola@alpha.test', displayName: 'Ola Owner' },
-    { id: ids.tech, displayName: 'Tess Tech' },
-    { id: ids.stranger, displayName: 'Sam Stranger' },
+    { id: ids.tech, email: 'tess@alpha.test', displayName: 'Tess Tech' },
+    { id: ids.stranger, email: 'sam@stranger.test', displayName: 'Sam Stranger' },
   ],
   organizations: [
     { id: ids.fleet, name: 'Alpha Mobile Tire', kind: 'fleet_operator', planKey: 'fleet' },

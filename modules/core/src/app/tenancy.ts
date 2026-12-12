@@ -16,6 +16,9 @@ export interface MembershipSummary {
   name: string;
   kind: string;
   roleKeys: string[];
+  planKey: string;
+  timeZone: string;
+  currency: string;
 }
 
 /** A user-only context: no organization selected. Sees the user's own profile and memberships, nothing else. */

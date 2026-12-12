@@ -18,6 +18,20 @@ import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quo
 import { assignJob, createJob, getJob, getJobCandidates, getJobSite, listJobs, rescheduleJob, transitionJob } from './jobs';
 import { createJobPayment, getJobLedger, getPaymentAccount, listJobPayments, requestRefund, setPaymentAccount } from './payments';
 import {
+  acceptInvitation,
+  createInvitation,
+  createOrganization,
+  declineInvitation,
+  getOrganization,
+  listInvitations,
+  listMembers,
+  listMyInvitations,
+  listRoles,
+  revokeInvitation,
+  updateMember,
+  updateOrganization,
+} from './organizations';
+import {
   confirmOnlineBooking,
   createOnlineBooking,
   createTireOffer,
@@ -34,6 +48,18 @@ import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, lis
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  acceptInvitation,
+  createInvitation,
+  createOrganization,
+  declineInvitation,
+  getOrganization,
+  listInvitations,
+  listMembers,
+  listMyInvitations,
+  listRoles,
+  revokeInvitation,
+  updateMember,
+  updateOrganization,
   confirmOnlineBooking,
   createOnlineBooking,
   createTireOffer,
@@ -105,3 +131,4 @@ export * from './jobs';
 export * from './dispatch';
 export * from './payments';
 export * from './online-booking';
+export * from './organizations';

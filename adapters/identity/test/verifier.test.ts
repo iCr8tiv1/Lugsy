@@ -23,8 +23,10 @@ const sign = (claims: Record<string, unknown> = {}, opts: { key?: CryptoKey; exp
 const verifier = createJwtVerifier({ issuer, audience, jwks: { keys: [jwk] } });
 
 describe('JWT identity verifier', () => {
-  it('accepts a valid token and returns the user id and email', async () => {
-    expect(await verifier.verify(await sign({ sub }))).toEqual({ userId: sub, email: 'tess@example.test' });
+  it('accepts a valid token and returns the user id and email, verified only when the issuer says so', async () => {
+    expect(await verifier.verify(await sign({ sub }))).toEqual({ userId: sub, email: 'tess@example.test', emailVerified: false });
+    expect(await verifier.verify(await sign({ sub, email: 'Tess@Example.test', user_metadata: { email_verified: true } }))).toEqual({ userId: sub, email: 'tess@example.test', emailVerified: true });
+    expect(await verifier.verify(await sign({ sub, email_verified: true }))).toEqual({ userId: sub, email: 'tess@example.test', emailVerified: true });
   });
 
   it.each([
@@ -48,7 +50,7 @@ describe('JWT identity verifier', () => {
   it('supports a shared secret (legacy issuers) and only HS256 with it', async () => {
     const v = createJwtVerifier({ issuer, audience, secret });
     const hs = await new SignJWT({ sub }).setProtectedHeader({ alg: 'HS256' }).setIssuer(issuer).setAudience(audience).setExpirationTime('5m').sign(new TextEncoder().encode(secret));
-    expect(await v.verify(hs)).toEqual({ userId: sub, email: null });
+    expect(await v.verify(hs)).toEqual({ userId: sub, email: null, emailVerified: false });
     expect(await v.verify(await sign({ sub }))).toBeNull();
     expect(() => createJwtVerifier({ issuer, audience, secret: 'short' })).toThrow();
   });

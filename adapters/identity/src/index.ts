@@ -8,6 +8,11 @@ import { createLocalJWKSet, createRemoteJWKSet, errors, jwtVerify, type JSONWebK
 export interface VerifiedIdentity {
   userId: string;
   email: string | null;
+  /**
+   * True only when the issuer says it has confirmed the person controls `email` (OIDC email_verified,
+   * or Supabase's user_metadata.email_verified). Anything that trusts an address checks this.
+   */
+  emailVerified: boolean;
 }
 
 export interface IdentityVerifier {
@@ -64,8 +69,10 @@ export function createJwtVerifier(options: JwtVerifierOptions): IdentityVerifier
           requiredClaims: ['sub', 'exp'],
         });
         if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) return null;
-        const email = typeof payload.email === 'string' && payload.email.length > 0 ? payload.email : null;
-        return { userId: payload.sub.toLowerCase(), email };
+        const email = typeof payload.email === 'string' && payload.email.length > 0 ? payload.email.toLowerCase() : null;
+        const meta = (payload.user_metadata ?? {}) as { email_verified?: unknown };
+        const emailVerified = email !== null && (payload.email_verified === true || meta.email_verified === true);
+        return { userId: payload.sub.toLowerCase(), email, emailVerified };
       } catch (e) {
         if (e instanceof errors.JWKSTimeout || (e instanceof Error && !(e instanceof errors.JOSEError))) {
           throw new IdentityUnavailableError(e);

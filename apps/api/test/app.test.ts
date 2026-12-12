@@ -169,3 +169,15 @@ describe('online booking limits', () => {
     expect([third.status, ProblemDetails.parse(await third.json()).code]).toEqual([429, 'booking.too_many']);
   });
 });
+
+describe('company sign-up', () => {
+  it('asks for a profile before creating a company', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/v1/organizations', {
+      method: 'POST',
+      headers: { ...headers('ghost'), 'idempotency-key': 'ghost-signup-01' },
+      body: JSON.stringify({ name: 'Ghost Tires', kind: 'solo_operator', timeZone: 'America/New_York' }),
+    });
+    expect([res.status, ProblemDetails.parse(await res.json()).code]).toEqual([403, 'auth.no_profile']);
+  });
+});
