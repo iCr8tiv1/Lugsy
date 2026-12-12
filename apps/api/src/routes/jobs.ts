@@ -1,0 +1,101 @@
+import { endpoints } from '@lugsy/contracts';
+import { assignJob, createJob, getJob, listJobs, rescheduleJob, transitionJob } from '@lugsy/jobs';
+import { ApiError } from '../errors';
+import type { createRouter } from '../router';
+
+const jobNotFound = () => new ApiError(404, 'job.not_found', 'Job not found');
+const conflict = (current: number) =>
+  new ApiError(409, 'job.version_conflict', 'Someone else changed this job', `Current version is ${current}. Reload and try again.`);
+
+/** Jobs: booked from accepted quotes, assigned, worked, held, rescheduled, cancelled. */
+export function jobRoutes(route: ReturnType<typeof createRouter>): void {
+  route(endpoints.createJob, async ({ body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await createJob(tx, principal, body);
+    if (r.ok) return r.job;
+    switch (r.reason) {
+      case 'quote_not_found':
+        throw new ApiError(404, 'quote.not_found', 'Quote not found');
+      case 'quote_not_accepted':
+        throw new ApiError(409, 'quote.not_accepted', `This quote is ${r.status}`, 'Only an accepted quote can be booked.');
+      case 'quote_already_booked':
+        throw new ApiError(409, 'job.quote_already_booked', 'This quote is already booked', undefined, r.jobId ? [{ type: 'job', id: r.jobId }] : undefined);
+      case 'customer_not_found':
+        throw new ApiError(404, 'customer.not_found', 'Customer not found');
+      case 'vehicle_required':
+        throw new ApiError(422, 'job.vehicle_required', 'Choose the vehicle', 'The quote has no vehicle; send vehicleId.');
+      case 'vehicle_not_found':
+        throw new ApiError(404, 'vehicle.not_found', 'That vehicle is not one of this customer’s current vehicles');
+      case 'location_not_found':
+        throw new ApiError(404, 'location.not_found', 'That location is not one of this customer’s current locations');
+      case 'window_in_past':
+        throw new ApiError(422, 'job.window_in_past', 'The time window has already passed');
+    }
+  });
+
+  route(endpoints.getJob, async ({ params }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const job = await getJob(tx, principal, params.jobId);
+    if (!job) throw jobNotFound();
+    return job;
+  });
+
+  route(endpoints.listJobs, async ({ query }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await listJobs(tx, principal, query);
+    if (!r.ok) throw new ApiError(400, 'request.bad_cursor', 'That cursor is not valid', 'Use nextCursor from a previous page.');
+    return { items: r.items, nextCursor: r.nextCursor };
+  });
+
+  route(endpoints.transitionJob, async ({ params, body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await transitionJob(tx, principal, params.jobId, body);
+    if (r.ok) return r.job;
+    switch (r.reason) {
+      case 'not_found':
+        throw jobNotFound();
+      case 'version_conflict':
+        throw conflict(r.currentVersion);
+      case 'not_allowed':
+        throw new ApiError(409, 'job.transition_not_allowed', `A job cannot go from ${r.from} to ${r.to}`, 'See nextStatuses on the job.');
+      case 'reserved':
+        throw new ApiError(409, 'job.transition_reserved', 'This status is not set here', r.detail);
+      case 'permission_denied':
+        throw new ApiError(403, 'auth.permission_denied', 'Not allowed', `Requires the ${r.permission} permission.`);
+      case 'not_assignee':
+        throw new ApiError(403, 'job.not_assignee', 'Only the assigned technician can do this', 'Ask a dispatcher to reassign the job.');
+    }
+  });
+
+  route(endpoints.assignJob, async ({ params, body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await assignJob(tx, principal, params.jobId, body);
+    if (r.ok) return r.job;
+    switch (r.reason) {
+      case 'not_found':
+        throw jobNotFound();
+      case 'version_conflict':
+        throw conflict(r.currentVersion);
+      case 'not_assignable':
+        throw new ApiError(409, 'job.not_assignable', `A ${r.status} job cannot be assigned`);
+      case 'assignee_not_eligible':
+        throw new ApiError(422, 'job.assignee_not_eligible', 'That person cannot do field work here', 'Assign an active member whose role includes jobs.work.');
+    }
+  });
+
+  route(endpoints.rescheduleJob, async ({ params, body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await rescheduleJob(tx, principal, params.jobId, body);
+    if (r.ok) return r.job;
+    switch (r.reason) {
+      case 'not_found':
+        throw jobNotFound();
+      case 'version_conflict':
+        throw conflict(r.currentVersion);
+      case 'not_reschedulable':
+        throw new ApiError(409, 'job.not_reschedulable', `A ${r.status} job cannot be rescheduled`);
+      case 'window_in_past':
+        throw new ApiError(422, 'job.window_in_past', 'The time window has already passed');
+    }
+  });
+}

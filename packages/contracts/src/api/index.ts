@@ -15,9 +15,16 @@ import {
 } from './customers';
 import { createDraftRuleSet, listRuleSets, previewRuleSet, publishRuleSet, updateDraftRuleSet } from './service-studio';
 import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quotes';
+import { assignJob, createJob, getJob, listJobs, rescheduleJob, transitionJob } from './jobs';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  assignJob,
+  createJob,
+  getJob,
+  listJobs,
+  rescheduleJob,
+  transitionJob,
   acceptQuote,
   createDraftRuleSet,
   createQuote,
@@ -51,3 +58,4 @@ export * from './me';
 export * from './meta';
 export * from './service-studio';
 export * from './quotes';
+export * from './jobs';
