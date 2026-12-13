@@ -41,6 +41,45 @@ describe('the console demo', () => {
     await call('refreshSuggestions');
   });
 
+  it('runs tires in the API’s shapes: record, receive, load, and resolve a problem', async () => {
+    for (const op of ['listDistributorAccounts', 'listStockLocations'] as const) await call(op);
+    await call('getOnHand', { query: {} });
+    const orders = (await call('listSupplierOrders', { query: {} })) as { items: Array<{ id: string; status: string; version: number; jobId: string | null; lines: Array<{ productId: string; quantity: number }> }> };
+    expect(orders.items.length).toBeGreaterThan(0);
+    const placed = orders.items.find((o) => o.status === 'placed')!;
+    const confirmed = (await call('confirmSupplierOrder', { params: { orderId: placed.id }, body: { version: placed.version, externalRef: 'ATD-1', unitCosts: [{ productId: placed.lines[0]!.productId, unitCostCents: 9900 }] } })) as { status: string; version: number };
+    expect(confirmed.status).toBe('confirmed');
+    const line = placed.lines[0]!;
+    await expect(call('receiveSupplierOrder', { params: { orderId: placed.id }, body: { items: [{ productId: line.productId, quantity: line.quantity + 1 }] } })).rejects.toMatchObject({ code: 'supply.too_many' });
+    const received = (await call('receiveSupplierOrder', { params: { orderId: placed.id }, body: { items: [{ productId: line.productId, quantity: line.quantity }] } })) as { status: string };
+    expect(received.status).toBe('received');
+
+    const locations = (await call('listStockLocations')) as { items: Array<{ id: string; kind: string; isDefaultHub: boolean }> };
+    const hub = locations.items.find((l) => l.isDefaultHub)!;
+    const van = locations.items.find((l) => l.kind === 'van')!;
+    const load = (await call('loadStock', { body: { fromLocationId: hub.id, toLocationId: van.id, items: [{ productId: line.productId, quantity: 2 }] } })) as { units: number };
+    expect(load.units).toBe(2);
+
+    const open = (await call('listExceptions', { query: { status: 'open' } })) as { items: Array<{ id: string; version: number }> };
+    if (open.items[0]) await call('resolveException', { params: { exceptionId: open.items[0].id }, body: { version: open.items[0].version, outcome: 'resolved' } });
+  });
+
+  it('answers settings and tires for sale in the API’s shapes', async () => {
+    for (const op of ['getOrganization', 'getDispatchSettings', 'getPaymentAccount'] as const) await call(op);
+    await expect(call('getBookingPage')).rejects.toMatchObject({ status: 404 });
+    const page = (await call('setBookingPage', { body: { slug: 'bay-tire', enabled: true, windowMinutes: 120, leadMinutes: 240, horizonDays: 14, jobsPerWindow: 1, holdMinutes: 15 } })) as { version: number };
+    await call('setBookingPage', { body: { slug: 'bay-tire', enabled: false, windowMinutes: 120, leadMinutes: 240, horizonDays: 14, jobsPerWindow: 1, holdMinutes: 15, version: page.version } });
+    const org = (await call('getOrganization')) as { version: number };
+    await call('updateOrganization', { body: { version: org.version, name: 'Bay Tire Company' } });
+    const planning = (await call('getDispatchSettings')) as { version: number };
+    await call('setDispatchSettings', { body: { averageSpeedKmh: 48, roadFactor: 1.35, serviceMinutesBase: 25, serviceMinutesPerTire: 10, bufferMinutes: 5, autoPlan: true, planAt: '18:00', autoAssign: true, version: planning.version } });
+    await call('setPaymentAccount', { body: { accountRef: 'acct_1QOther' } });
+    const offers = (await call('listTireOffers', { query: {} })) as { items: Array<{ id: string; version: number }> };
+    await call('createTireOffer', { body: { brand: 'Pirelli', model: 'Scorpion', size: '235/60R18', season: 'all_season', unitPriceCents: 20500 } });
+    await call('updateTireOffer', { params: { offerId: offers.items[0]!.id }, body: { version: offers.items[0]!.version, active: false } });
+    await expect(call('updateTireOffer', { params: { offerId: offers.items[0]!.id }, body: { version: offers.items[0]!.version, active: true } })).rejects.toMatchObject({ status: 409 });
+  });
+
   it('keeps the API’s rules on writes: versions are checked', async () => {
     const jobs = (await call('listJobs')) as { items: Array<{ id: string; version: number; status: string }> };
     const job = jobs.items.find((j) => j.status === 'assigned') ?? jobs.items[0]!;

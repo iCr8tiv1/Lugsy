@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { Job, JobStatus } from '@lugsy/contracts';
-import { Loading, money, Panel, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
+import type { Job, JobException, JobStatus } from '@lugsy/contracts';
+import { EXCEPTION, Loading, money, Panel, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
 
 const NEEDS_REASON: readonly string[] = ['on_hold', 'cancelled', 'failed'];
 /** What the button says for each move. */
@@ -28,12 +28,14 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
   const job = useLoad(() => client.call('getJob', { params: { jobId } }), [jobId]);
   const site = useLoad(() => client.call('getJobSite', { params: { jobId } }).catch(() => null), [jobId]);
   const messages = useLoad(() => (can('customers.read') ? client.call('listJobMessages', { params: { jobId } }).then((r) => r.items) : Promise.resolve([])), [jobId]);
+  const exceptions = useLoad(() => (can('jobs.read') ? client.call('listExceptions', { query: { status: 'open', jobId } }).then((r) => r.items) : Promise.resolve([])), [jobId]);
   const [mode, setMode] = useState<null | 'assign' | 'reschedule' | { to: JobStatus }>(null);
 
   const changed = () => {
     setMode(null);
     job.reload();
     messages.reload();
+    exceptions.reload();
     onChanged?.();
   };
 
@@ -85,6 +87,13 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
                 {mode && typeof mode === 'object' && <Move job={j} to={mode.to} onDone={changed} onCancel={() => setMode(null)} />}
               </div>
 
+              {exceptions.data && exceptions.data.length > 0 && (
+                <div className="card alert">
+                  <h3>Problems</h3>
+                  {exceptions.data.map((x) => <ExceptionRow key={x.id} exception={x} onDone={changed} />)}
+                </div>
+              )}
+
               {can('customers.read') && (
                 <div className="card">
                   <h3>Messages to the customer</h3>
@@ -110,6 +119,34 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
         }}
       </Loading>
     </Panel>
+  );
+}
+
+/** An open problem on the job: what happened, when, and closing it once dealt with. */
+function ExceptionRow({ exception, onDone }: { exception: JobException; onDone: () => void }) {
+  const { can } = useConsole();
+  const save = useSave('resolveException');
+  const close = async (outcome: 'resolved' | 'dismissed') => {
+    if (await save.run({ params: { exceptionId: exception.id }, body: { version: exception.version, outcome } })) {
+      toast(outcome === 'resolved' ? 'Marked as dealt with.' : 'Dismissed.');
+      onDone();
+    }
+  };
+  return (
+    <div className="row" style={{ justifyContent: 'space-between', padding: '8px 0', flexWrap: 'wrap', gap: 8 }}>
+      <span>
+        <b>{EXCEPTION[exception.code] ?? exception.code}</b>
+        <span className="muted small"> · {new Date(exception.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+        {exception.code === 'tires_late' && <div className="muted small">Closes by itself when the tires are received or the job is moved.</div>}
+      </span>
+      {can('jobs.manage') && (
+        <span className="row">
+          <button className="btn small" disabled={save.busy} onClick={() => void close('resolved')}>Dealt with</button>
+          <button className="btn link small" disabled={save.busy} onClick={() => void close('dismissed')}>Dismiss</button>
+        </span>
+      )}
+      {save.error && <p className="error" style={{ width: '100%' }}>{save.error}</p>}
+    </div>
   );
 }
 

@@ -142,3 +142,10 @@ export function StatusBadge({ status }: { status: string }) {
 }
 export const ROLE_NAMES: Record<string, string> = { owner: 'Owner', admin: 'Admin', dispatcher: 'Dispatcher', technician: 'Technician', bookkeeper: 'Bookkeeper' };
 export const roleName = (k: string) => ROLE_NAMES[k] ?? k.replace(/_/g, ' ');
+
+/** What each job exception code means, in plain words. */
+export const EXCEPTION: Record<string, string> = {
+  wrong_tire: 'Wrong tire', no_fit: 'Does not fit', lock_key_missing: 'Lock key missing', customer_absent: 'Customer not there', unsafe_site: 'Unsafe site',
+  weather: 'Weather', wheel_damage: 'Wheel damage', van_breakdown: 'Van broke down', running_late: 'Running late', tires_late: 'Tires late',
+  tires_unmatched: 'Tires do not match the order', other: 'Other problem',
+};

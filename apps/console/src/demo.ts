@@ -1,4 +1,4 @@
-import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion, type DistributorAccount, type StockLocation, type SupplierOrder, type JobException, type TireOffer } from '@lugsy/contracts';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 
 /*
@@ -310,7 +310,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
       return v;
     },
   };
-  for (const [name, fn] of Object.entries(extraHandlers)) handlers[name] = (i) => fn(i, { jobs, techs, at });
+  for (const [name, fn] of Object.entries(extraHandlers)) handlers[name] = (i) => fn(i, { jobs, techs, vans, at, timeZone: o.timeZone });
 
   const client: LugsyClient = {
     withOrg: () => client,
@@ -325,7 +325,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
 }
 
 /** Handlers other parts of the demo add (Intelligence v0's suggestions). */
-export const extraHandlers: Record<string, (i: { params?: Record<string, string>; query?: Record<string, unknown>; body?: Record<string, unknown> }, s: { jobs: Array<Job & { exceptions: string[] }>; techs: Array<{ userId: string; name: string }>; at: (h: number, m?: number, d?: number) => string }) => unknown> = {};
+export const extraHandlers: Record<string, (i: { params?: Record<string, string>; query?: Record<string, unknown>; body?: Record<string, unknown> }, s: { jobs: Array<Job & { exceptions: string[] }>; techs: Array<{ userId: string; name: string }>; vans: Array<{ id: string; name: string }>; at: (h: number, m?: number, d?: number) => string; timeZone: string }) => unknown> = {};
 
 // Intelligence v0 in the demo: two jobs likely late (one from the van's position, one knock-on) and two
 // tires running low. Decisions remove them; "Check now" finds nothing new.
@@ -361,5 +361,203 @@ export const extraHandlers: Record<string, (i: { params?: Record<string, string>
     if (x.version !== i.body?.version) throw fail(409, 'suggestion.version_conflict', 'This suggestion changed since you read it');
     Object.assign(x, { status: i.body?.decision === 'accept' ? 'accepted' : 'rejected', decidedAt: new Date().toISOString(), decidedBy: ME, reason: (i.body?.reason as string | undefined) ?? null, version: x.version + 1 });
     return x;
+  };
+}
+
+// Tires in the demo: a distributor, a hub and each van's stock; orders for the jobs waiting on tires (one
+// to record, one late, one to receive), stock in the hub, and the jobs' open exceptions. Each action
+// follows the API's rules: only what was ordered can be received, and only from stock that is there.
+{
+  type Input = Parameters<(typeof extraHandlers)[string]>[0];
+  type State = Parameters<(typeof extraHandlers)[string]>[1];
+  type Order = SupplierOrder;
+  const id = (n: number) => `0190f3c4-0000-7000-8000-00000000${String(n).padStart(4, '0')}`;
+  let made: null | { accounts: DistributorAccount[]; locations: StockLocation[]; orders: Order[]; stock: Map<string, { locationId: string; productId: string; description: string; quantity: number }>; exceptions: JobException[] } = null;
+  let n = 7000;
+  const product = (description: string) => id(8000 + ([...description].reduce((a, c) => a + c.charCodeAt(0), 0) % 900));
+  const world = (s: State) => {
+    if (made) return made;
+    const accounts: DistributorAccount[] = [{ id: id(6001), distributorKey: 'manual', name: 'ATD', accountRef: '40-118822', isDefault: true, active: true, settings: { autoOrder: true, confirmLeadHours: 24, receiveLeadHours: 3 }, version: 1 }];
+    const hub: StockLocation = { id: id(6100), kind: 'hub', name: 'Main hub', vanId: null, isDefaultHub: true, version: 1 };
+    const locations: StockLocation[] = [hub, ...s.vans.map((v, i) => ({ id: id(6101 + i), kind: 'van' as const, name: v.name, vanId: v.id, isDefaultHub: false, version: 1 }))];
+    const waiting = s.jobs.filter((j) => j.status === 'tires_ordered' || j.status === 'booked');
+    const orders: Order[] = waiting.slice(0, 3).map((j, i) => {
+      const tire = j.lines.find((l) => l.kind === 'tire') ?? j.lines[0]!;
+      const status = (['placed', 'placed', 'confirmed'] as const)[i]!;
+      return {
+        id: id(6200 + i), jobId: j.id, distributorAccountId: accounts[0]!.id, status, externalRef: status === 'confirmed' ? 'ATD-5521840' : i === 1 ? 'ATD-5521791' : null,
+        deliverToLocationId: hub.id, promisedAt: status === 'confirmed' ? s.at(14, 0) : null,
+        confirmBy: i === 1 ? s.at(8, 0) : s.at(17, 0, 1), receiveBy: s.at(9, 0, 1), lateAt: i === 1 ? s.at(8, 0) : null,
+        totalCents: status === 'confirmed' ? tire.quantity * 11200 : 0, currency: 'USD',
+        lines: [{ id: id(6300 + i), productId: product(tire.description), description: tire.description, quantity: tire.quantity, receivedQuantity: 0, unitCostCents: status === 'confirmed' ? 11200 : 0 }],
+        version: 1, createdAt: s.at(9, 0, -1),
+      };
+    });
+    const stock = new Map<string, { locationId: string; productId: string; description: string; quantity: number }>();
+    for (const [description, quantity] of [['Michelin Defender2 225/65R17', 6], ['Goodyear Wrangler 265/70R17', 4]] as const) stock.set(`${hub.id}|${product(description)}`, { locationId: hub.id, productId: product(description), description, quantity });
+    const exceptions: JobException[] = s.jobs.flatMap((j, ji) => j.exceptions.map((code, ci) => ({ id: id(6400 + ji * 10 + ci), jobId: j.id, code: code as JobException['code'], status: 'open' as const, details: {}, createdAt: s.at(9, 15), resolvedAt: null, version: 1 })));
+    for (const o of orders.filter((x) => x.lateAt)) if (!exceptions.some((x) => x.jobId === o.jobId && x.code === 'tires_late')) exceptions.push({ id: id(6499), jobId: o.jobId!, code: 'tires_late', status: 'open', details: { orderId: o.id }, createdAt: o.lateAt!, resolvedAt: null, version: 1 });
+    made = { accounts, locations, orders, stock, exceptions };
+    return made;
+  };
+  const order = (s: State, i: Input) => {
+    const o = world(s).orders.find((x) => x.id === i.params?.orderId);
+    if (!o) throw fail(404, 'supply.order_not_found', 'Order not found');
+    if (o.version !== (i.body?.version ?? o.version)) throw fail(409, 'supply.version_conflict', 'This order changed since you read it');
+    return o;
+  };
+  const add = (w: NonNullable<typeof made>, locationId: string, productId: string, description: string, qty: number) => {
+    const k = `${locationId}|${productId}`;
+    const cur = w.stock.get(k) ?? { locationId, productId, description, quantity: 0 };
+    w.stock.set(k, { ...cur, quantity: cur.quantity + qty });
+  };
+  extraHandlers.listDistributorAccounts = (_i: Input, s: State) => ({ items: world(s).accounts });
+  extraHandlers.createDistributorAccount = (i: Input, s: State) => {
+    const w = world(s);
+    const a = { id: id((n += 1)), distributorKey: 'manual', name: String(i.body?.name), accountRef: String(i.body?.accountRef), isDefault: true, active: true, settings: i.body?.settings as DistributorAccount['settings'], version: 1 };
+    w.accounts = [a, ...w.accounts.map((x) => ({ ...x, isDefault: false }))];
+    return a;
+  };
+  extraHandlers.listStockLocations = (_i: Input, s: State) => ({ items: world(s).locations });
+  extraHandlers.createStockLocation = (i: Input, s: State) => {
+    const w = world(s);
+    if (i.body?.kind === 'van' && w.locations.some((l) => l.vanId === i.body?.vanId)) throw fail(409, 'supply.duplicate_location', 'That van already has its stock location');
+    const l: StockLocation = { id: id((n += 1)), kind: i.body?.kind as 'hub' | 'van', name: String(i.body?.name), vanId: (i.body?.vanId as string | undefined) ?? null, isDefaultHub: Boolean(i.body?.isDefaultHub), version: 1 };
+    w.locations.push(l);
+    return l;
+  };
+  extraHandlers.listSupplierOrders = (i: Input, s: State) => ({ items: world(s).orders.filter((o) => !i.query?.status || o.status === i.query.status) });
+  extraHandlers.getSupplierOrder = (i: Input, s: State) => order(s, i);
+  extraHandlers.confirmSupplierOrder = (i: Input, s: State) => {
+    const o = order(s, i);
+    if (o.status !== 'draft' && o.status !== 'placed') throw fail(409, 'supply.not_confirmable', 'This order cannot be confirmed now');
+    const costs = new Map(((i.body?.unitCosts as Array<{ productId: string; unitCostCents: number }>) ?? []).map((c) => [c.productId, c.unitCostCents]));
+    o.lines = o.lines.map((l) => ({ ...l, unitCostCents: costs.get(l.productId) ?? l.unitCostCents }));
+    Object.assign(o, { status: 'confirmed', externalRef: String(i.body?.externalRef), promisedAt: (i.body?.promisedAt as string | undefined) ?? null, totalCents: o.lines.reduce((t, l) => t + l.quantity * l.unitCostCents, 0), version: o.version + 1 });
+    return o;
+  };
+  extraHandlers.receiveSupplierOrder = (i: Input, s: State) => {
+    const w = world(s);
+    const o = order(s, i);
+    if (!['placed', 'confirmed', 'shipped'].includes(o.status)) throw fail(409, 'supply.not_receivable', 'This order cannot be received now');
+    for (const item of (i.body?.items as Array<{ productId?: string; upc?: string; quantity: number }>) ?? []) {
+      if (item.upc) throw fail(422, 'supply.unknown_barcode', 'That barcode is not in the catalog');
+      const line = o.lines.find((l) => l.productId === item.productId);
+      if (!line) throw fail(422, 'supply.not_on_order', 'That tire is not on this order');
+      if (line.receivedQuantity + item.quantity > line.quantity) throw fail(422, 'supply.too_many', `Only ${line.quantity - line.receivedQuantity} more of that tire are on this order`);
+      line.receivedQuantity += item.quantity;
+      add(w, o.deliverToLocationId, line.productId, line.description, item.quantity);
+    }
+    const complete = o.lines.every((l) => l.receivedQuantity >= l.quantity);
+    Object.assign(o, { status: complete ? 'received' : o.status, lateAt: complete ? null : o.lateAt, version: o.version + 1 });
+    if (complete) {
+      w.exceptions = w.exceptions.filter((x) => !(x.jobId === o.jobId && x.code === 'tires_late'));
+      const j = s.jobs.find((x) => x.id === o.jobId);
+      if (j) Object.assign(j, { status: 'tires_received', exceptions: j.exceptions.filter((c) => c !== 'tires_late') });
+    }
+    return o;
+  };
+  extraHandlers.cancelSupplierOrder = (i: Input, s: State) => {
+    const o = order(s, i);
+    if (!['draft', 'placed', 'confirmed'].includes(o.status)) throw fail(409, 'supply.not_cancellable', 'This order cannot be cancelled now');
+    Object.assign(o, { status: 'cancelled', version: o.version + 1 });
+    return o;
+  };
+  extraHandlers.getOnHand = (i: Input, s: State) => ({ items: [...world(s).stock.values()].filter((x) => !i.query?.locationId || x.locationId === i.query.locationId) });
+  extraHandlers.loadStock = (i: Input, s: State) => {
+    const w = world(s);
+    const from = String(i.body?.fromLocationId);
+    const to = String(i.body?.toLocationId);
+    const lines = ((i.body?.items as Array<{ productId: string; quantity: number; jobId?: string }>) ?? []).map((item) => {
+      const there = w.stock.get(`${from}|${item.productId}`);
+      if (!there || there.quantity < item.quantity) throw fail(422, 'supply.not_enough_stock', 'Not that many in stock there');
+      add(w, from, item.productId, there.description, -item.quantity);
+      add(w, to, item.productId, there.description, item.quantity);
+      return { productId: item.productId, description: there.description, quantity: item.quantity, jobId: item.jobId ?? null };
+    });
+    return { fromLocationId: from, toLocationId: to, lines, units: lines.reduce((t, l) => t + l.quantity, 0) };
+  };
+  extraHandlers.listExceptions = (i: Input, s: State) => ({ items: world(s).exceptions.filter((x) => x.status === (i.query?.status ?? 'open') && (!i.query?.jobId || x.jobId === i.query.jobId)) });
+  extraHandlers.resolveException = (i: Input, s: State) => {
+    const w = world(s);
+    const x = w.exceptions.find((e) => e.id === i.params?.exceptionId);
+    if (!x) throw fail(404, 'exception.not_found', 'Not found');
+    if (x.version !== i.body?.version) throw fail(409, 'exception.version_conflict', 'This changed since you read it');
+    Object.assign(x, { status: (i.body?.outcome as string | undefined) ?? 'resolved', resolvedAt: new Date().toISOString(), version: x.version + 1 });
+    const j = s.jobs.find((y) => y.id === x.jobId);
+    if (j) j.exceptions = j.exceptions.filter((c) => c !== x.code);
+    return x;
+  };
+}
+
+// Settings and tires for sale in the demo: the company, its booking page (not created yet), planning
+// settings, a connected payment account and four tires on offer. Versions are checked as the API does.
+{
+  type Input = Parameters<(typeof extraHandlers)[string]>[0];
+  type State = Parameters<(typeof extraHandlers)[string]>[1];
+  const now = () => new Date().toISOString();
+  const id = (k: number) => `0190f3c4-0000-7000-8000-0000000${String(k).padStart(5, '0')}`;
+  let k = 90000;
+  let org: null | { id: string; name: string; kind: string; planKey: string; timeZone: string; currency: 'USD'; version: number } = null;
+  let page: null | { slug: string; enabled: boolean; windowMinutes: number; leadMinutes: number; horizonDays: number; jobsPerWindow: number; holdMinutes: number; updatedAt: string; version: number } = null;
+  let planning = { averageSpeedKmh: 40, roadFactor: 1.35, serviceMinutesBase: 25, serviceMinutesPerTire: 10, bufferMinutes: 5, autoPlan: true, planAt: '18:00', autoAssign: true, version: 1 };
+  let account: null | { provider: string; accountRef: string; chargesEnabled: boolean; updatedAt: string } = { provider: 'stripe', accountRef: 'acct_1QDemoBayTire', chargesEnabled: true, updatedAt: now() };
+  const offers: TireOffer[] = (
+    [['Michelin', 'Defender2', '225/65R17', 'all_season', 18900], ['Continental', 'TrueContact Tour', '225/65R17', 'all_season', 16400], ['Goodyear', 'Wrangler Workhorse AT', '265/70R17', 'all_terrain', 21500], ['General', 'AltiMAX RT45', '205/55R16', 'all_season', 11900]] as const
+  ).map(([brand, model, size, season, unitPriceCents], n) => ({ id: id(91000 + n), brand, model, size, season, unitPriceCents, currency: 'USD', active: true, productId: null, updatedAt: now(), version: 1 }));
+  const theOrg = (s: State) => (org ??= { id: ORG, name: 'Bay Tire Co (demo)', kind: 'fleet_operator', planKey: 'fleet', timeZone: s.timeZone, currency: 'USD', version: 3 });
+  const versionCheck = (cur: number, sent: unknown) => {
+    if (sent !== undefined && sent !== cur) throw fail(409, 'version_conflict', 'This changed since you read it');
+  };
+  extraHandlers.getOrganization = (_i: Input, s: State) => theOrg(s);
+  extraHandlers.updateOrganization = (i: Input, s: State) => {
+    const o = theOrg(s);
+    versionCheck(o.version, i.body?.version);
+    Object.assign(o, { ...(i.body?.name ? { name: i.body.name } : {}), ...(i.body?.timeZone ? { timeZone: i.body.timeZone } : {}), version: o.version + 1 });
+    return o;
+  };
+  extraHandlers.getBookingPage = () => {
+    if (!page) throw fail(404, 'booking.page_missing', 'No booking page yet');
+    return page;
+  };
+  extraHandlers.setBookingPage = (i: Input) => {
+    if (page) versionCheck(page.version, i.body?.version);
+    if (['lugsy', 'admin', 'book'].includes(String(i.body?.slug))) throw fail(422, 'validation_failed', 'That address is reserved');
+    const b = (i.body ?? {}) as NonNullable<typeof page>;
+    page = { slug: b.slug, enabled: b.enabled, windowMinutes: b.windowMinutes, leadMinutes: b.leadMinutes, horizonDays: b.horizonDays, jobsPerWindow: b.jobsPerWindow, holdMinutes: b.holdMinutes, updatedAt: now(), version: (page?.version ?? 0) + 1 };
+    return page;
+  };
+  extraHandlers.getDispatchSettings = () => planning;
+  extraHandlers.setDispatchSettings = (i: Input) => {
+    versionCheck(planning.version, i.body?.version);
+    planning = { ...planning, ...(i.body as object), version: planning.version + 1 };
+    return planning;
+  };
+  extraHandlers.getPaymentAccount = () => {
+    if (!account) throw fail(404, 'payment.no_account', 'No payment account connected yet');
+    return account;
+  };
+  extraHandlers.setPaymentAccount = (i: Input) => {
+    if (!String(i.body?.accountRef).startsWith('acct_')) throw fail(422, 'payment.account_not_found', 'The payment provider does not know that account');
+    account = { provider: 'stripe', accountRef: String(i.body?.accountRef), chargesEnabled: true, updatedAt: now() };
+    return account;
+  };
+  extraHandlers.listTireOffers = (i: Input) => ({ items: offers.filter((o) => (!i.query?.size || o.size === i.query.size) && (i.query?.active === undefined || String(o.active) === String(i.query.active))) });
+  extraHandlers.createTireOffer = (i: Input) => {
+    const raw = i.body as { brand: string; model: string; size: string; season: TireOffer['season']; unitPriceCents: number };
+    // As the catalog does: P-metric is the default and ZR is a speed rating, so both are dropped.
+    const b = { ...raw, size: raw.size.toUpperCase().replace(/^P(?=\d)/, '').replace(/ZR/, 'R') };
+    if (offers.some((o) => o.brand === b.brand && o.model === b.model && o.size === b.size)) throw fail(409, 'catalog.offer_exists', 'You already sell that tire in that size');
+    const o: TireOffer = { id: id((k += 1)), ...b, currency: 'USD', active: true, productId: null, updatedAt: now(), version: 1 };
+    offers.unshift(o);
+    return o;
+  };
+  extraHandlers.updateTireOffer = (i: Input) => {
+    const o = offers.find((x) => x.id === i.params?.offerId);
+    if (!o) throw fail(404, 'catalog.offer_not_found', 'Not found');
+    versionCheck(o.version, i.body?.version);
+    const changes = Object.fromEntries(Object.entries(i.body ?? {}).filter(([key]) => key !== 'version'));
+    Object.assign(o, changes, { updatedAt: now(), version: o.version + 1 });
+    return o;
   };
 }
