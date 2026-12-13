@@ -1,5 +1,6 @@
 import type { IdentityVerifier } from '@lugsy/identity';
 import type { PaymentsProvider } from '@lugsy/payments-adapter';
+import type { MediaStore } from '@lugsy/jobs';
 import type { Distributors } from '@lugsy/supply';
 import type { Tenancy } from '@lugsy/core';
 import type { RateLimiter } from './rate-limit';
@@ -12,6 +13,8 @@ export interface ApiDeps {
   payments: PaymentsProvider;
   /** Tire distributor connections by key ('manual' everywhere; 'test' outside production). */
   distributors: Distributors;
+  /** Private storage for job photos and signatures (S3-compatible in deployments, memory locally). */
+  storage: MediaStore;
   rateLimiter: RateLimiter;
   /** Requests per minute: per address (anonymous), per user, and online bookings started per address. */
   limits: { ipPerMinute: number; userPerMinute: number; bookingsPerMinute?: number };

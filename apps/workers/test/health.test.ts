@@ -42,6 +42,7 @@ describe('worker health', () => {
 
 describe('worker configuration', () => {
   const db = 'postgres://lugsy_workers.ref:pw@pooler.example.com:5432/postgres';
+  const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com', S3_BUCKET: 'lugsy-media', S3_ACCESS_KEY_ID: 'fixture-key', S3_SECRET_ACCESS_KEY: 'fixture-secret' };
 
   it('runs locally with defaults and no TLS', () => {
     const c = loadConfig({ DATABASE_URL: db });
@@ -59,9 +60,10 @@ describe('worker configuration', () => {
         DATABASE_URL: db,
         NODE_ENV: 'staging',
         TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value',
+        ...s3,
       }),
     ).toThrow(/must use TLS/);
-    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'staging' })).toThrow(
+    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'staging', ...s3 })).toThrow(
       /TEST_PAYMENTS_WEBHOOK_SECRET/,
     );
     const c = loadConfig({
@@ -69,13 +71,14 @@ describe('worker configuration', () => {
       NODE_ENV: 'staging',
       TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value',
       PORT: '8080',
+      ...s3,
     });
     expect(c.PORT).toBe(8080);
   });
 
   it('stops a deployment with no database password before it connects', () => {
     const noPassword = 'postgres://lugsy_workers@db.example.com:5432/postgres?sslmode=no-verify';
-    const staging = { NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value' };
+    const staging = { NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value', ...s3 };
     expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging })).toThrow(/No database password/);
     expect(loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: 'fixtureValue123 ' }).PGPASSWORD).toBe('fixtureValue123');
   });
@@ -87,7 +90,7 @@ describe('worker configuration', () => {
       STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'),
     };
     expect(() =>
-      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'production', ...stripe }),
+      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'production', ...stripe, ...s3 }),
     ).toThrow(/verify the database certificate/);
     expect(
       loadConfig({
@@ -95,7 +98,16 @@ describe('worker configuration', () => {
         NODE_ENV: 'production',
         DATABASE_SSL_CA: '-----BEGIN CERTIFICATE-----\\nX\\n-----END CERTIFICATE-----',
         ...stripe,
+        ...s3,
       }).NODE_ENV,
     ).toBe('production');
+  });
+
+  it('keeps photos in S3-compatible storage on a deployment, with every setting it needs', () => {
+    const base = { DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value' };
+    expect(() => loadConfig(base)).toThrow(/keeps photos in S3-compatible storage/);
+    expect(() => loadConfig({ ...base, STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com' })).toThrow(/needs S3_ENDPOINT, S3_BUCKET/);
+    expect(loadConfig({ ...base, ...s3 })).toMatchObject({ STORAGE_PROVIDER: 's3', S3_REGION: 'auto', S3_FORCE_PATH_STYLE: true });
+    expect(loadConfig({ DATABASE_URL: db }).STORAGE_PROVIDER).toBe('memory');
   });
 });

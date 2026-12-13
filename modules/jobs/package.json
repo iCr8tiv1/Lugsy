@@ -3,18 +3,24 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/public.ts" },
+  "exports": {
+    ".": "./src/public.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run test/jobs.pg.test.ts"
+    "test:db": "vitest run --no-file-parallelism test/jobs.pg.test.ts test/field.pg.test.ts"
   },
   "dependencies": {
     "@lugsy/booking": "workspace:*",
+    "@lugsy/catalog": "workspace:*",
     "@lugsy/contracts": "workspace:*",
     "@lugsy/core": "workspace:*",
     "@lugsy/quote": "workspace:*",
     "zod": "^4.6.7"
   },
-  "devDependencies": { "@lugsy/catalog": "workspace:*", "@types/pg": "^8.11.10", "pg": "^8.13.1" }
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "pg": "^8.13.1"
+  }
 }

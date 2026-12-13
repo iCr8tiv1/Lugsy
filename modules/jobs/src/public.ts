@@ -31,5 +31,20 @@ export {
   type AssignResult,
   type RescheduleResult,
 } from './app/jobs';
+export {
+  recordProgress,
+  recordStep,
+  createMedia,
+  completeMedia,
+  listMedia,
+  eraseMediaForCustomer,
+  type ProgressOutcome,
+  type StepOutcome,
+  type CreateMediaOutcome,
+  type CompleteMediaOutcome,
+  type ListMediaOutcome,
+} from './app/field';
+export { getChecklist, checklistProgress } from './app/checklist';
+export type { MediaStore } from './domain/media-store';
 export { decideTransition, nextStatuses, type TransitionRule, type TransitionDecision } from './domain/transitions';
 export { openException, listExceptions, resolveException, resolveOpenException, openExceptionCodes, type ResolveResult } from './app/exceptions';

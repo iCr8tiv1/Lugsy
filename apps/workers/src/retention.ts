@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expireAbandonedBookings, orgsWithAbandonedBookings } from '@lugsy/booking';
-import { orgsWithUpcomingShifts, planTomorrowIfDue } from '@lugsy/dispatch';
+import { maintainPingPartitions, orgsWithUpcomingShifts, planTomorrowIfDue } from '@lugsy/dispatch';
 import { flagLateOrders, orgsWithLateOrders } from '@lugsy/supply';
 import type { WorkerDb } from '@lugsy/core';
 
@@ -25,6 +25,14 @@ export async function sweepLateOrders(db: WorkerDb): Promise<number> {
   let flagged = 0;
   for (const orgId of orgs) flagged += await db.inOrg(orgId, randomUUID(), (tx) => flagLateOrders(tx));
   return flagged;
+}
+
+/**
+ * Keeps the GPS trail's daily partitions: the coming days' exist before points arrive, and days past
+ * the retention period are dropped, so technicians' location history is not kept longer than needed.
+ */
+export async function sweepPingPartitions(db: WorkerDb, keepDays: number): Promise<{ created: number; dropped: number; purged: number }> {
+  return db.sweep((tx) => maintainPingPartitions(tx, { daysAhead: 7, keepDays }));
 }
 
 /**

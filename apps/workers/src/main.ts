@@ -4,8 +4,9 @@ import { loadConfig } from './config';
 import { createMonitor } from './monitor';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
+import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
 import { buildConsumers } from './consumers';
-import { sweepAbandonedBookings, sweepLateOrders, sweepPlanning } from './retention';
+import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning } from './retention';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
 import { lateOrders, plansBuilt, purged } from './telemetry';
@@ -21,7 +22,11 @@ const config = (() => {
   }
 })();
 // Throws on a production start with the test provider or missing Stripe keys, before anything runs.
-const consumers = buildConsumers({ payments: paymentsProviderFrom(config), distributors: distributorsFrom(config) });
+const storage = storageFrom(config);
+const storageCheck = await probeStorage(storage);
+if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
+else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Erasing photos will fail until it is fixed.`);
+const consumers = buildConsumers({ payments: paymentsProviderFrom(config), distributors: distributorsFrom(config), storage });
 // The driver reads PGPASSWORD itself; hand it the trimmed value so a pasted line break cannot break sign-in.
 if (config.PGPASSWORD) process.env.PGPASSWORD = config.PGPASSWORD;
 const pool = new pg.Pool(
@@ -73,6 +78,9 @@ const retention = runLoop(
     purged.add(r.idempotencyKeys, { table: 'core.idempotency_keys' });
     purged.add(r.deliveries, { table: 'core.event_deliveries' });
     purged.add(await sweepAbandonedBookings(db), { table: 'booking.online_bookings' });
+    const pings = await sweepPingPartitions(db, config.PING_RETENTION_DAYS);
+    purged.add(pings.dropped, { table: 'dispatch.van_pings partitions' });
+    purged.add(pings.purged, { table: 'dispatch.van_pings_default' });
     return { busy: false };
   },
   config.RETENTION_INTERVAL_MINUTES * 60_000,

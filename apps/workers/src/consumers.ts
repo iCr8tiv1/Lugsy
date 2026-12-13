@@ -1,7 +1,7 @@
 import { assignPlannedJob } from '@lugsy/dispatch';
-import { jobIdsForCustomer } from '@lugsy/jobs';
+import { eraseMediaForCustomer, jobIdsForCustomer, type MediaStore } from '@lugsy/jobs';
 import { processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
-import { autoOrderTiresForJob, cancelOrderForCancelledJob, type Distributors } from '@lugsy/supply';
+import { autoOrderTiresForJob, cancelOrderForCancelledJob, recordInstall, type Distributors } from '@lugsy/supply';
 import { defineConsumer, type Consumer } from './consumer';
 
 export interface ConsumerDeps {
@@ -9,6 +9,8 @@ export interface ConsumerDeps {
   payments: PaymentGateway;
   /** Tire distributor connections, the same ones the API uses. */
   distributors: Distributors;
+  /** Private storage for job photos and signatures, the same one the API uses. */
+  storage: MediaStore;
 }
 
 /**
@@ -66,6 +68,28 @@ export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
       topics: ['customer.erased'],
       handle: async (event, ctx) => {
         await removeCardsForJobs(ctx.tx, await jobIdsForCustomer(ctx.tx, event.payload.customerId));
+      },
+    }),
+    /**
+     * An installed job's tires leave stock: from its van to the installed location. Recorded once per
+     * job however often the event arrives; a job with no catalog tires or no stock location is skipped.
+     */
+    defineConsumer({
+      name: 'supply.install_from_van',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        if (event.payload.to === 'installed') await recordInstall(ctx.tx, event.aggregate.id);
+      },
+    }),
+    /**
+     * A customer's erasure also deletes the photos and signatures on their jobs. Files are deleted before
+     * the rows are marked, so a retry after a failure deletes what is left; deleting a missing file is fine.
+     */
+    defineConsumer({
+      name: 'jobs.forget_media',
+      topics: ['customer.erased'],
+      handle: async (event, ctx) => {
+        await eraseMediaForCustomer(ctx.tx, deps.storage, event.payload.customerId);
       },
     }),
   ];

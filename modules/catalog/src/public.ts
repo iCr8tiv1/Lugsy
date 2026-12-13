@@ -8,6 +8,7 @@ export {
   updateDraftRuleSet,
   publishRuleSet,
   getPublishedRuleSet,
+  checklistForRuleSet,
   ruleSetNumbers,
   tireProductExists,
   tireProductsByIds,

@@ -6,7 +6,8 @@ const auth = {
   AUTH_ISSUER: 'https://ref.supabase.co/auth/v1',
   AUTH_JWKS_URL: 'https://ref.supabase.co/auth/v1/.well-known/jwks.json',
 };
-const staging = { ...auth, NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value' };
+const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com', S3_BUCKET: 'lugsy-media', S3_ACCESS_KEY_ID: 'fixture-key', S3_SECRET_ACCESS_KEY: 'fixture-secret' };
+const staging = { ...auth, NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value', ...s3 };
 const stripe = {
   PAYMENTS_PROVIDER: 'stripe',
   STRIPE_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'),
@@ -60,12 +61,17 @@ describe('API configuration', () => {
       loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...auth, NODE_ENV: 'production' }),
     ).toThrow(/test payments provider cannot run in production/);
     expect(() =>
-      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...auth, NODE_ENV: 'production', ...stripe }),
+      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...auth, NODE_ENV: 'production', ...stripe, ...s3 }),
     ).toThrow(/verify the database certificate/);
     const pem = '-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----';
     expect(
-      loadConfig({ DATABASE_URL: db, DATABASE_SSL_CA: pem, ...auth, NODE_ENV: 'production', ...stripe })
+      loadConfig({ DATABASE_URL: db, DATABASE_SSL_CA: pem, ...auth, NODE_ENV: 'production', ...stripe, ...s3 })
         .PAYMENTS_PROVIDER,
     ).toBe('stripe');
+  });
+
+  it('keeps photos in S3-compatible storage on a deployment', () => {
+    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, STORAGE_PROVIDER: 'memory' })).toThrow(/keeps photos in S3-compatible storage/);
+    expect(loadConfig({ DATABASE_URL: db, ...auth }).STORAGE_PROVIDER).toBe('memory');
   });
 });

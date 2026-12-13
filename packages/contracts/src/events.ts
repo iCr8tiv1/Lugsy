@@ -194,6 +194,17 @@ export const RefundFailedV1 = z.object({ refundId: uuid, paymentId: uuid, jobId:
 /** payment.account_connected, version 1 */
 export const PaymentAccountConnectedV1 = z.object({ provider: z.string(), chargesEnabled: z.boolean() });
 
+/** job.step_recorded, version 1: a checklist step was recorded (values stay in the jobs module). */
+export const JobStepRecordedV1 = z.object({ jobId: uuid, stepKey: z.string(), kind: z.enum(['confirm', 'measure', 'photo', 'signature']), version: z.number().int().positive() });
+/** job.media_added, version 1: a photo or signature finished uploading to private storage. */
+export const JobMediaAddedV1 = z.object({ jobId: uuid, mediaId: uuid, kind: z.string() });
+/** job.media_erased, version 1: a customer's job photos and signatures were deleted on request. */
+export const JobMediaErasedV1 = z.object({ jobId: uuid, count: z.number().int().min(0) });
+/** supply.stock_loaded, version 1: tires moved between two of the organization's locations. */
+export const SupplyStockLoadedV1 = z.object({ fromLocationId: uuid, toLocationId: uuid, units: z.number().int().positive(), lines: z.number().int().positive() });
+/** supply.stock_installed, version 1: a job's tires left the van's stock when the job was installed. */
+export const SupplyStockInstalledV1 = z.object({ jobId: uuid, fromLocationId: uuid, units: z.number().int().positive() });
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -253,6 +264,11 @@ export const EVENTS = {
   'shift.cancelled': { version: 1, payload: ShiftChangedV1 },
   'shift.clocked_in': { version: 1, payload: ShiftChangedV1 },
   'shift.clocked_out': { version: 1, payload: ShiftChangedV1 },
+  'job.step_recorded': { version: 1, payload: JobStepRecordedV1 },
+  'job.media_added': { version: 1, payload: JobMediaAddedV1 },
+  'job.media_erased': { version: 1, payload: JobMediaErasedV1 },
+  'supply.stock_loaded': { version: 1, payload: SupplyStockLoadedV1 },
+  'supply.stock_installed': { version: 1, payload: SupplyStockInstalledV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;
 export type EventPayload<T extends EventType> = z.input<(typeof EVENTS)[T]['payload']>;

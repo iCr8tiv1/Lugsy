@@ -11,6 +11,7 @@ import { createPgTenancy, createPgWorkerDb, type Tx } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { bookQuote } from '@lugsy/jobs';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
+import { memoryStorage } from '@lugsy/storage-adapter';
 import { createQuote, decideQuote } from '@lugsy/quote';
 import { buildConsumers } from '../src/consumers';
 import { relayOnce } from '../src/relay';
@@ -93,7 +94,7 @@ describe('erasing a customer forgets their saved cards', () => {
     await owner.query('delete from core.outbox');
     await sys((tx) => eraseCustomer(tx, jobId.customerId));
     const now = Date.now();
-    await relayOnce(db, buildConsumers({ payments: provider.provider, distributors: {} }), { batchSize: 100, leaseSeconds: 60, maxAttempts: 3, now: () => now, random: () => 0 });
+    await relayOnce(db, buildConsumers({ payments: provider.provider, distributors: {}, storage: memoryStorage() }), { batchSize: 100, leaseSeconds: 60, maxAttempts: 3, now: () => now, random: () => 0 });
     const card = (await owner.query('select status, customer_ref, payment_method_ref from money.card_setups where job_id = $1', [jobId.jobId])).rows[0];
     expect(card).toEqual({ status: 'removed', customer_ref: null, payment_method_ref: null });
   });

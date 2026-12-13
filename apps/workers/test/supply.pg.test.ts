@@ -12,6 +12,7 @@ import { seedFixture } from '@lugsy/core/testing';
 import { createTestDistributor } from '@lugsy/distributors-adapter';
 import { createJob, listExceptions } from '@lugsy/jobs';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
+import { memoryStorage } from '@lugsy/storage-adapter';
 import { createQuote, decideQuote } from '@lugsy/quote';
 import { createDistributorAccount, createStockLocation, listSupplierOrders } from '@lugsy/supply';
 import { buildConsumers } from '../src/consumers';
@@ -25,7 +26,7 @@ afterAll(() => owner.end());
 const tenancy = createPgTenancy(owner, { allowPrivilegedLogin: true });
 const db = createPgWorkerDb(owner, { allowPrivilegedLogin: true });
 const test = createTestDistributor();
-const consumers = buildConsumers({ payments: createTestPaymentsProvider({ webhookSecret: 'whsec_supply_worker_01' }).provider, distributors: { test: test.distributor } });
+const consumers = buildConsumers({ payments: createTestPaymentsProvider({ webhookSecret: 'whsec_supply_worker_01' }).provider, distributors: { test: test.distributor }, storage: memoryStorage() });
 const relay = () => relayOnce(db, consumers, { batchSize: 200, leaseSeconds: 60, maxAttempts: 3, now: () => Date.now(), random: () => 0 });
 
 const boss = randomUUID();

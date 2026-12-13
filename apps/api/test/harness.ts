@@ -1,5 +1,6 @@
 import { createMemoryTenancy, type MemoryFixture } from '@lugsy/core/testing';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
+import { memoryStorage } from '@lugsy/storage-adapter';
 import { createTestDistributor, manualDistributor } from '@lugsy/distributors-adapter';
 import type { IdentityVerifier } from '@lugsy/identity';
 import { createApp } from '../src/app';
@@ -64,18 +65,20 @@ export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
   const payments = createTestPaymentsProvider({ webhookSecret: TEST_WEBHOOK_SECRET });
   const distributor = createTestDistributor({ nowMs: () => clock.now });
   const tenancy = createMemoryTenancy(fixture);
+  const storage = memoryStorage({ now: () => new Date(clock.now) });
   const deps: ApiDeps = {
     identity,
     tenancy,
     payments: payments.provider,
     distributors: { manual: manualDistributor, test: distributor.distributor },
+    storage,
     rateLimiter: createMemoryRateLimiter(),
     limits: { ipPerMinute: 120, userPerMinute: 600 },
     trustProxy: false,
     now: () => clock.now,
     ...overrides,
   };
-  return { app: createApp(deps), deps, tenancy, clock, payments, distributor };
+  return { app: createApp(deps), deps, tenancy, clock, payments, distributor, storage };
 }
 
 export const headers = (who?: Who, orgId?: string, extra: Record<string, string> = {}): Record<string, string> => ({

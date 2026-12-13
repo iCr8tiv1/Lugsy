@@ -118,6 +118,29 @@ export const ReceiveSupplierOrderRequest = z.object({
     .max(20),
 });
 
+/** Tires moved between your own stock locations, e.g. loaded from the hub onto a van for the day. */
+export const LoadStockRequest = z
+  .object({
+    fromLocationId: id,
+    toLocationId: id,
+    items: z
+      .array(
+        z
+          .object({ productId: id.optional(), upc: z.string().regex(/^\d{8,14}$/).optional(), quantity: z.number().int().min(1).max(50), jobId: id.optional() })
+          .refine((i) => Boolean(i.productId) !== Boolean(i.upc), 'Give a productId or a upc'),
+      )
+      .min(1)
+      .max(50),
+  })
+  .refine((b) => b.fromLocationId !== b.toLocationId, { message: 'Load from one location to another', path: ['toLocationId'] });
+
+export const StockLoad = z.object({
+  fromLocationId: id,
+  toLocationId: id,
+  lines: z.array(z.object({ productId: id, description: z.string(), quantity: z.number().int(), jobId: id.nullable() })),
+  units: z.number().int(),
+});
+
 export const OnHand = z.object({
   items: z.array(z.object({ locationId: id, productId: id, description: z.string(), quantity: z.number().int() })),
 });
@@ -317,4 +340,17 @@ export const resolveException = defineEndpoint({
   sideEffects: true,
   request: { params: z.object({ exceptionId: id }), body: ResolveExceptionRequest },
   response: { status: 200, body: JobException },
+});
+
+export const loadStock = defineEndpoint({
+  operationId: 'loadStock',
+  method: 'POST',
+  path: '/v1/supply/loads',
+  summary: 'Move tires between your stock locations, e.g. load a van from the hub. Each tire is a stock move.',
+  tags: ['supply'],
+  permission: 'supply.receive',
+  feature: null,
+  sideEffects: true,
+  request: { body: LoadStockRequest },
+  response: { status: 201, body: StockLoad },
 });

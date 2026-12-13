@@ -4,6 +4,7 @@ import { getCustomer, getJobSite as bookingJobSite } from '@lugsy/booking';
 import { emit, memberCan, type Principal, type Tx } from '@lugsy/core';
 import { getQuote } from '@lugsy/quote';
 import { decideTransition, nextStatuses, type TransitionRule } from '../domain/transitions';
+import { missingSteps } from './checklist';
 
 /*
  * Jobs: booked from accepted quotes, then moved through their lifecycle. Status changes go only
@@ -26,7 +27,7 @@ const COLUMNS = `id, status, customer_id, vehicle_id, location_id, quote_id, win
 /** Statuses in which a job holds its technician's time. */
 export const ACTIVE_STATUSES: readonly JobStatus[] = ['booked', 'tires_ordered', 'tires_received', 'assigned', 'en_route', 'on_site', 'on_hold', 'rescheduled'];
 
-async function rules(tx: Tx): Promise<TransitionRule[]> {
+export async function rules(tx: Tx): Promise<TransitionRule[]> {
   const { rows } = await tx.query<{ from_status: JobStatus; to_status: JobStatus; permission: string }>(
     'select from_status, to_status, permission from jobs.transitions order by from_status, to_status',
   );
@@ -72,7 +73,7 @@ async function hydrate(tx: Tx, principal: Principal, rows: JobRow[]): Promise<Jo
   }));
 }
 
-async function mustGet(tx: Tx, principal: Principal, jobId: string): Promise<Job> {
+export async function mustGet(tx: Tx, principal: Principal, jobId: string): Promise<Job> {
   const job = await getJob(tx, principal, jobId);
   if (!job) throw new Error(`job ${jobId} vanished inside its own transaction`);
   return job;
@@ -84,7 +85,7 @@ async function windowIsAhead(tx: Tx, end: string): Promise<boolean> {
 }
 
 /** Locks the job row for the rest of the transaction. */
-async function lock(tx: Tx, jobId: string) {
+export async function lock(tx: Tx, jobId: string) {
   const { rows } = await tx.query<{ status: JobStatus; version: number; assigned_user_id: string | null; assigned_van_id: string | null }>(
     'select status, version, assigned_user_id, assigned_van_id from jobs.jobs where id = $1 for update',
     [jobId],
@@ -92,7 +93,7 @@ async function lock(tx: Tx, jobId: string) {
   return rows[0] ?? null;
 }
 
-const transition = (tx: Tx, jobId: string, to: JobStatus, expectedVersion: number, reason: Record<string, string> = {}) =>
+export const transition = (tx: Tx, jobId: string, to: JobStatus, expectedVersion: number, reason: Record<string, string> = {}) =>
   tx.query<{ version: number }>('select (jobs.transition($1, $2, $3, $4::jsonb)).version as version', [jobId, to, expectedVersion, JSON.stringify(reason)]).then(
     (r) => r.rows[0]?.version ?? expectedVersion + 1,
   );
@@ -237,7 +238,8 @@ export type TransitionResult =
   | { ok: false; reason: 'not_allowed'; from: JobStatus; to: JobStatus }
   | { ok: false; reason: 'reserved'; detail: string }
   | { ok: false; reason: 'permission_denied'; permission: string }
-  | { ok: false; reason: 'not_assignee' };
+  | { ok: false; reason: 'not_assignee' }
+  | { ok: false; reason: 'checklist_incomplete'; missing: string[] };
 
 export async function transitionJob(tx: Tx, principal: Principal, jobId: string, body: z.output<typeof TransitionJobRequest>): Promise<TransitionResult> {
   const row = await lock(tx, jobId);
@@ -253,6 +255,15 @@ export async function transitionJob(tx: Tx, principal: Principal, jobId: string,
   if (!decision.ok) {
     if (decision.reason === 'not_allowed') return { ok: false, reason: 'not_allowed', from: row.status, to: body.to };
     return decision;
+  }
+  if (body.reason === 'checklist_waived') {
+    // Only someone who manages jobs may skip the checklist, and only when marking a job installed.
+    if (body.to !== 'installed') return { ok: false, reason: 'not_allowed', from: row.status, to: body.to };
+    if (!principal.permissions.has('jobs.manage')) return { ok: false, reason: 'permission_denied', permission: 'jobs.manage' };
+  } else if (body.to === 'installed') {
+    const ruleVersion = (await tx.query<{ rule_version_id: string }>('select rule_version_id from jobs.jobs where id = $1', [jobId])).rows[0]!.rule_version_id;
+    const missing = await missingSteps(tx, jobId, ruleVersion);
+    if (missing.length > 0) return { ok: false, reason: 'checklist_incomplete', missing };
   }
   await transition(tx, jobId, body.to, row.version, body.reason ? { code: body.reason } : {});
   return { ok: true, job: await mustGet(tx, principal, jobId) };
@@ -431,9 +442,12 @@ export async function jobIdsForCustomer(tx: Tx, customerId: string): Promise<str
 
 // Supply ----------------------------------------------------------------
 
-/** What supply needs to order a job's tires: its status, window, and tire lines (catalog product when known). */
-export async function jobSupplyFacts(tx: Tx, jobId: string): Promise<{ status: JobStatus; windowStart: string; tireLines: Array<{ productId: string | null; quantity: number; description: string }> } | null> {
-  const job = (await tx.query<{ status: JobStatus; window_start: Date }>('select status, window_start from jobs.jobs where id = $1', [jobId])).rows[0];
+/** What supply needs for a job's tires: status, window, the van it is assigned to, and tire lines (catalog product when known). */
+export async function jobSupplyFacts(
+  tx: Tx,
+  jobId: string,
+): Promise<{ status: JobStatus; windowStart: string; vanId: string | null; tireLines: Array<{ productId: string | null; quantity: number; description: string }> } | null> {
+  const job = (await tx.query<{ status: JobStatus; window_start: Date; assigned_van_id: string | null }>('select status, window_start, assigned_van_id from jobs.jobs where id = $1', [jobId])).rows[0];
   if (!job) return null;
   const lines = await tx.query<{ tire_product_id: string | null; quantity: string; description: string | null }>(
     "select tire_product_id, quantity, description from jobs.job_lines where job_id = $1 and kind = 'tire' order by position",
@@ -442,6 +456,7 @@ export async function jobSupplyFacts(tx: Tx, jobId: string): Promise<{ status: J
   return {
     status: job.status,
     windowStart: job.window_start.toISOString(),
+    vanId: job.assigned_van_id,
     tireLines: lines.rows.map((l) => ({ productId: l.tire_product_id, quantity: Number(l.quantity), description: l.description ?? '' })),
   };
 }

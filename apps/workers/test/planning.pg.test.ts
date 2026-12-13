@@ -12,6 +12,7 @@ import { seedFixture } from '@lugsy/core/testing';
 import { boardFor, createShift, createVan, localDay, nextDay, setDispatchSettings, windowGrid } from '@lugsy/dispatch';
 import { createJob, getJob, transitionJob } from '@lugsy/jobs';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
+import { memoryStorage } from '@lugsy/storage-adapter';
 import { createQuote, decideQuote } from '@lugsy/quote';
 import { buildConsumers } from '../src/consumers';
 import { relayOnce } from '../src/relay';
@@ -23,7 +24,7 @@ const owner = new pg.Pool({ connectionString: url, max: 6 });
 afterAll(() => owner.end());
 const tenancy = createPgTenancy(owner, { allowPrivilegedLogin: true });
 const db = createPgWorkerDb(owner, { allowPrivilegedLogin: true });
-const consumers = buildConsumers({ payments: createTestPaymentsProvider({ webhookSecret: 'whsec_planning_worker1' }).provider, distributors: {} });
+const consumers = buildConsumers({ payments: createTestPaymentsProvider({ webhookSecret: 'whsec_planning_worker1' }).provider, distributors: {}, storage: memoryStorage() });
 
 const boss = randomUUID();
 const tech = randomUUID();
