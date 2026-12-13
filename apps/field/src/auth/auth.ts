@@ -16,6 +16,8 @@ export interface AuthSession {
 export interface AuthClient {
   current(): AuthSession | null;
   signIn(email: string, password: string): Promise<AuthSession>;
+  /** Creates an account. Signed in straight away, or after the person confirms their email. */
+  signUp(email: string, password: string): Promise<{ session: AuthSession | null }>;
   /** A token that is good for at least another minute, refreshing it when there is signal. */
   token(): Promise<string | undefined>;
   signOut(): Promise<void>;

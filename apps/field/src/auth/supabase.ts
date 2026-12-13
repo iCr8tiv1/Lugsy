@@ -63,9 +63,41 @@ export function supabaseAuth(o: { url: string; publishableKey: string; storageKe
     return s;
   }
 
+  async function signUp(email: string, password: string): Promise<{ session: AuthSession | null }> {
+    let res: Response;
+    try {
+      res = await fetch(`${o.url}/auth/v1/signup`, {
+        method: 'POST',
+        headers: { apikey: o.publishableKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch {
+      throw new AuthError('No connection. Try again when you have signal.', 'network');
+    }
+    const data = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_at?: number; expires_in?: number; user?: { id: string; email?: string }; msg?: string; error_description?: string };
+    if (!res.ok) {
+      const message = data.msg ?? data.error_description ?? '';
+      if (/password/i.test(message)) throw new AuthError('Choose a longer password (at least 8 characters).', 'invalid');
+      if (res.status === 422 || /registered|exists/i.test(message)) throw new AuthError('That email already has an account. Sign in instead.', 'invalid');
+      throw new AuthError(message || `Could not create the account (${res.status})`, 'other');
+    }
+    // With email confirmation on, no session comes back until the link in the email is opened.
+    if (!data.access_token || !data.refresh_token || !data.user) return { session: null };
+    const s: AuthSession = {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: data.expires_at ?? Math.floor(Date.now() / 1000) + (data.expires_in ?? 3600),
+      userId: data.user.id,
+      email: data.user.email ?? null,
+    };
+    write(s);
+    return { session: s };
+  }
+
   return {
     current: () => session,
     signIn: (email, password) => grant('password', { email, password }),
+    signUp,
     async token() {
       if (!session) return undefined;
       if (session.expiresAt - 60 > Date.now() / 1000) return session.accessToken;

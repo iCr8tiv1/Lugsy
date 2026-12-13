@@ -126,6 +126,11 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `NODE_ENV`          | `staging`                                             |
 | `PAYMENTS_PROVIDER` | same as the API (refunds go to the processor that took the payment) |
 
+| `TRACK_URL_TEMPLATE` | the tracking page with `{token}`, e.g. `https://<web-domain>/#{token}` (ADR 0028). Must be public https on a deployment |
+| `STAFF_APP_URL`     | the technician app's address, where invited staff accept |
+| `MESSAGING_EMAIL_PROVIDER` | `test` in staging (records, sends nothing) until a LUGSY domain is verified with Resend; then `resend` with `RESEND_API_KEY` (*secret*) and `MESSAGING_EMAIL_FROM` (e.g. `notify@<domain>`). Production refuses `test` |
+| `MESSAGING_SMS_PROVIDER` | `test` in staging, `off` in production until a real SMS provider is added |
+
 `PORT` is set by Railway and turns on the health server. Optional tuning: `DB_POOL_MAX` (5),
 `PING_RETENTION_DAYS` (30, how long technicians' GPS trail is kept), `HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
 `apps/workers/src/config.ts`.
@@ -133,7 +138,20 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it
 gets production's rules (Stripe and a checked certificate) and refuses to start rather than running loose.
 
-### Technician app (`apps/field`, ADR 0027)
+### Web apps: technician app (`apps/field`, ADR 0027) and tracking page (`apps/web`, ADR 0028)
+
+Each has a Dockerfile that builds the app and serves it with Caddy (`tools/static/Caddyfile`: security
+headers, long caching for hashed files, `/health`). On Railway, add a service per app from the repo with
+its Dockerfile path, set the `VITE_*` values below as service variables (Railway passes them as build
+arguments), and generate a domain. Then:
+
+- add both domains to the API's `CORS_ORIGINS`;
+- set the workers' `TRACK_URL_TEMPLATE` to `https://<web-domain>/#{token}` and `STAFF_APP_URL` to the
+  technician app's domain;
+- in Supabase → Authentication → URL configuration, set the Site URL to the technician app's domain, so
+  the confirmation email for a new account opens it.
+
+The tracking page needs only `VITE_LUGSY_API_URL`.
 
 A static web app: `pnpm --filter @lugsy/field build` writes `apps/field/dist`. It is told where things are at
 build time; none of these are secret:

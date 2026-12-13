@@ -91,6 +91,16 @@ export function driveMinutes(a: Point, b: Point, s: PlanSettings): number {
   return Math.ceil((km / s.averageSpeedKmh) * 60) + s.bufferMinutes;
 }
 
+/**
+ * Minutes until a van reaches a point, for the customer's tracking page: the same road distance and
+ * speed as planning, without the planning buffer, never below 1 minute until it arrives.
+ */
+export function arrivalMinutes(from: Point, to: Point, s: Pick<PlanSettings, 'averageSpeedKmh' | 'roadFactor'>): number {
+  const km = distanceKm(from, to) * s.roadFactor;
+  if (km < 0.05) return 0;
+  return Math.max(1, Math.ceil((km / s.averageSpeedKmh) * 60));
+}
+
 export const serviceMinutes = (job: Pick<PlanJob, 'tireCount'>, s: PlanSettings) => s.serviceMinutesBase + s.serviceMinutesPerTire * job.tireCount;
 
 interface Simulation {

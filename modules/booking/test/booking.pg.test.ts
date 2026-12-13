@@ -68,13 +68,13 @@ describe('customers', () => {
       correlationId,
     );
     if (!r.ok) throw new Error('expected a new customer');
-    expect(r.customer).toMatchObject({ name: 'Maria Lopez', email: 'maria@example.test', phone: '+16175550123', marketingOk: true, version: 1, erasedAt: null });
+    expect(r.customer).toMatchObject({ name: 'Maria Lopez', email: 'maria@example.test', phone: '+16175550123', marketingOk: true, textsOk: false, version: 1, erasedAt: null });
     const events = await eventsFor(r.customer.id);
     expect(events).toEqual([
       {
         org_id: ids.orgA,
         event_type: 'customer.created',
-        payload: { customerId: r.customer.id, hasEmail: true, hasPhone: true, marketingOk: true },
+        payload: { customerId: r.customer.id, hasEmail: true, hasPhone: true, marketingOk: true, textsOk: false },
         actor_user_id: ids.user,
         actor_kind: 'user',
         correlation_id: correlationId,

@@ -1,8 +1,10 @@
 import { assignPlannedJob } from '@lugsy/dispatch';
 import { eraseMediaForCustomer, jobIdsForCustomer, type MediaStore } from '@lugsy/jobs';
 import { processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
+import { sendInvitationEmail, sendJobMessage, type MessageChannels, type MessageLinks } from '@lugsy/messages';
 import { autoOrderTiresForJob, cancelOrderForCancelledJob, recordInstall, type Distributors } from '@lugsy/supply';
 import { defineConsumer, type Consumer } from './consumer';
+import { messagesCount } from './telemetry';
 
 export interface ConsumerDeps {
   /** The payment processor, the same one the API uses. */
@@ -11,6 +13,14 @@ export interface ConsumerDeps {
   distributors: Distributors;
   /** Private storage for job photos and signatures, the same one the API uses. */
   storage: MediaStore;
+  /** Customer and invitation messages. Without it the message consumers are not run (tests of other work). */
+  messages?: {
+    /** Email and SMS senders; a channel that is off is null. */
+    channels: MessageChannels;
+    /** Where links in messages point. */
+    links: MessageLinks;
+    now: () => Date;
+  };
 }
 
 /**
@@ -19,6 +29,7 @@ export interface ConsumerDeps {
  */
 export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
   return [
+    ...(deps.messages ? messageConsumers(deps.messages) : []),
     /**
      * Orders a newly booked job's tires when the default distributor account auto-orders. Safe to
      * repeat: a job with a live order is left alone. Missing setup (no account, no hub) is not an error.
@@ -90,6 +101,58 @@ export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
       topics: ['customer.erased'],
       handle: async (event, ctx) => {
         await eraseMediaForCustomer(ctx.tx, deps.storage, event.payload.customerId);
+      },
+    }),
+  ];
+}
+
+/** Counts what a job message did on each channel (a redelivery counts as "already"). */
+function count(kind: string, report: { email: string; sms: string } | null) {
+  if (!report) return;
+  messagesCount.add(1, { kind, channel: 'email', status: report.email });
+  messagesCount.add(1, { kind, channel: 'sms', status: report.sms });
+}
+
+/** The message consumers (ADR 0028). */
+function messageConsumers(m: NonNullable<ConsumerDeps['messages']>): Consumer[] {
+  return [
+    /**
+     * Tells the customer about their job: booked, on the way (with the tracking link), done, cancelled.
+     * Recorded per event, kind and channel, so a redelivery sends nothing twice; a message that is no
+     * longer true when handled is recorded as outdated instead (ADR 0028).
+     */
+    defineConsumer({
+      name: 'messages.job_status',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        const { from, to } = event.payload;
+        const kind =
+          to === 'booked' && from !== 'rescheduled' ? 'booking_confirmed'
+            : to === 'en_route' ? 'on_the_way'
+              : to === 'installed' ? 'job_done'
+                : to === 'cancelled' ? 'booking_cancelled'
+                  : null;
+        if (!kind) return;
+        const report = await sendJobMessage(ctx.tx, m.channels, m.links, { eventId: event.id, kind, jobId: event.aggregate.id, now: m.now() });
+        count(kind, report);
+      },
+    }),
+    /** A new time for the customer's appointment. */
+    defineConsumer({
+      name: 'messages.job_rescheduled',
+      topics: ['job.rescheduled'],
+      handle: async (event, ctx) => {
+        const report = await sendJobMessage(ctx.tx, m.channels, m.links, { eventId: event.id, kind: 'booking_moved', jobId: event.payload.jobId, now: m.now(), windowStart: event.payload.windowStart });
+        count('booking_moved', report);
+      },
+    }),
+    /** Emails the person invited to join; nothing for an invitation already revoked or expired. */
+    defineConsumer({
+      name: 'messages.invitation',
+      topics: ['member.invited'],
+      handle: async (event, ctx) => {
+        const status = await sendInvitationEmail(ctx.tx, m.channels, m.links, { eventId: event.id, invitationId: event.payload.invitationId });
+        if (status) messagesCount.add(1, { kind: 'staff_invitation', channel: 'email', status });
       },
     }),
   ];

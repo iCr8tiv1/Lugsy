@@ -17,3 +17,5 @@ export const bookingCount = meter.createCounter('lugsy.bookings', { description:
 export const fieldProgressCount = meter.createCounter('lugsy.field.progress', { description: 'Technician progress sends by status and outcome' });
 /** GPS points by outcome (accepted, duplicate, ignored). */
 export const pingCount = meter.createCounter('lugsy.field.pings', { description: 'GPS points from technician phones by outcome' });
+
+export const trackingViews = meter.createCounter('lugsy.tracking.views', { description: 'Tracking page loads by phase, and links not found' });

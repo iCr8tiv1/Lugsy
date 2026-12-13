@@ -38,12 +38,12 @@ export type JobStatusChangedV1 = z.infer<typeof JobStatusChangedV1>;
 const uuid = z.string().uuid();
 
 /** customer.created, version 1 */
-export const CustomerCreatedV1 = z.object({ customerId: uuid, hasEmail: z.boolean(), hasPhone: z.boolean(), marketingOk: z.boolean() });
+export const CustomerCreatedV1 = z.object({ customerId: uuid, hasEmail: z.boolean(), hasPhone: z.boolean(), marketingOk: z.boolean(), textsOk: z.boolean().optional() });
 /** customer.updated, version 1: which fields changed, not their values */
 export const CustomerUpdatedV1 = z.object({
   customerId: uuid,
   version: z.number().int().positive(),
-  changed: z.array(z.enum(['name', 'email', 'phone', 'marketingOk'])).min(1),
+  changed: z.array(z.enum(['name', 'email', 'phone', 'marketingOk', 'textsOk'])).min(1),
 });
 /** vehicle.added, version 1 */
 export const VehicleAddedV1 = z.object({
@@ -205,6 +205,18 @@ export const SupplyStockLoadedV1 = z.object({ fromLocationId: uuid, toLocationId
 /** supply.stock_installed, version 1: a job's tires left the van's stock when the job was installed. */
 export const SupplyStockInstalledV1 = z.object({ jobId: uuid, fromLocationId: uuid, units: z.number().int().positive() });
 
+/** job.tracking_link_created, version 1: the customer's link to follow the job exists (the token stays in the jobs module). */
+export const JobTrackingLinkCreatedV1 = z.object({ jobId: uuid });
+/** message.sent and message.not_sent, version 1: what kind of message went out on which channel. No recipient, no words. */
+export const MessageRecordedV1 = z.object({
+  messageId: uuid,
+  kind: z.string(),
+  channel: z.enum(['email', 'sms']),
+  status: z.enum(['sent', 'failed', 'skipped']),
+  jobId: uuid.nullable(),
+  reason: z.string().nullable(),
+});
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -269,6 +281,9 @@ export const EVENTS = {
   'job.media_erased': { version: 1, payload: JobMediaErasedV1 },
   'supply.stock_loaded': { version: 1, payload: SupplyStockLoadedV1 },
   'supply.stock_installed': { version: 1, payload: SupplyStockInstalledV1 },
+  'job.tracking_link_created': { version: 1, payload: JobTrackingLinkCreatedV1 },
+  'message.sent': { version: 1, payload: MessageRecordedV1 },
+  'message.not_sent': { version: 1, payload: MessageRecordedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;
 export type EventPayload<T extends EventType> = z.input<(typeof EVENTS)[T]['payload']>;

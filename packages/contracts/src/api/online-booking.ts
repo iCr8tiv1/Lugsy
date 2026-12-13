@@ -158,7 +158,13 @@ export const CreateOnlineBookingRequest = z.object({
     siteNotes: text(500).optional(),
   }),
   window: TimeWindow,
-  contact: z.object({ name: text(120), phone: Phone, email: Email.optional() }),
+  contact: z.object({
+    name: text(120),
+    phone: Phone,
+    email: Email.optional(),
+    /** The customer ticked "Text me updates about this booking". Off unless they did. */
+    textUpdates: z.boolean().default(false),
+  }),
   marketingOk: z.boolean().default(false),
   /** The total the customer was shown. If prices changed since, the booking is refused, not repriced. */
   quotedTotalCents: cents,

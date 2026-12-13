@@ -10,3 +10,4 @@ export const deliveryLag = meter.createHistogram('lugsy.relay.lag', { descriptio
 export const purged = meter.createCounter('lugsy.retention.purged', { description: 'Rows removed by retention' });
 export const lateOrders = meter.createCounter('lugsy.supply.late_orders', { description: 'Tire orders flagged late (a tires_late exception opened)' });
 export const plansBuilt = meter.createCounter('lugsy.dispatch.plans_built', { description: 'Route plans built on schedule' });
+export const messagesCount = meter.createCounter('lugsy.messages', { description: 'Customer and invitation messages by kind, channel and status' });

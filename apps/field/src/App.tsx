@@ -9,6 +9,7 @@ import { createDemoServer } from './data/demo-server';
 import { FieldSession } from './data/session';
 import { openStorage } from './lib/idb';
 import { Job } from './screens/Job';
+import { Invitations } from './screens/Invitations';
 import { SignIn } from './screens/SignIn';
 import { Today } from './screens/Today';
 
@@ -47,6 +48,8 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(readRoute);
+  /** Signed in but not part of a company yet: their invitations are shown. */
+  const [joining, setJoining] = useState<{ client: ReturnType<typeof createClient>; email: string | null } | null>(null);
 
   useEffect(() => {
     const onHash = () => setRoute(readRoute());
@@ -93,7 +96,12 @@ export function App() {
       me = saved ? JSON.parse(saved) : null;
       if (!me) return 'No connection. Sign in when you have signal.';
     }
-    if (!me || me.organizations.length === 0) return 'You are not part of a company on LUGSY yet. Accept your invitation first.';
+    if (!me) return 'No connection. Sign in when you have signal.';
+    if (me.organizations.length === 0) {
+      setJoining({ client, email: me.user.email });
+      return null;
+    }
+    setJoining(null);
     const orgId = me.organizations.find((o) => o.id === localStorage.getItem(ORG_KEY))?.id ?? me.organizations[0]!.id;
     localStorage.setItem(ORG_KEY, orgId);
     const { storage, durable } = await openStorage(current.userId);
@@ -121,6 +129,16 @@ export function App() {
 
   useEffect(() => () => session?.stopAll(), [session]);
 
+  async function signUp(email: string, password: string): Promise<string | null | 'check_email'> {
+    try {
+      const r = await auth!.signUp(email, password);
+      if (!r.session) return 'check_email';
+    } catch (e) {
+      return e instanceof AuthError ? e.message : 'Could not create the account. Try again.';
+    }
+    return startLive();
+  }
+
   async function signIn(email: string, password: string): Promise<string | null> {
     try {
       await auth!.signIn(email, password);
@@ -131,7 +149,20 @@ export function App() {
   }
 
   if (booting) return <div className="app"><div className="empty"><span className="spinner" /></div></div>;
-  if (!session) return <SignIn liveAvailable={liveAvailable} onSignIn={signIn} onDemo={() => void startDemo()} problem={problem} />;
+  if (!session && joining) {
+    return (
+      <Invitations
+        client={joining.client}
+        email={joining.email}
+        onJoined={() => void startLive().then(setProblem)}
+        onSignOut={() => {
+          void auth?.signOut();
+          setJoining(null);
+        }}
+      />
+    );
+  }
+  if (!session) return <SignIn liveAvailable={liveAvailable} onSignIn={signIn} onSignUp={signUp} onDemo={() => void startDemo()} problem={problem} />;
 
   const openJob = (jobId: string) => {
     location.hash = `#/job/${jobId}`;

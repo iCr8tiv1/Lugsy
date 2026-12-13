@@ -45,3 +45,4 @@ export {
   type BuildPlanOptions,
 } from './app/planning';
 export { recordPings, techDay, maintainPingPartitions, type PingOutcome } from './app/field';
+export { trackJob, phaseOf, FRESH_POSITION_MS } from './app/tracking';

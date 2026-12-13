@@ -1,0 +1,10 @@
+{
+  "name": "@lugsy/messaging-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Email and SMS providers behind one shape (ADR 0011, 0028): Resend for email, a test provider that records instead of sending.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^22.10.2" }
+}

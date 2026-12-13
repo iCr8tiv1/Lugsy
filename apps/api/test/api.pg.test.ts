@@ -458,11 +458,13 @@ describe('online booking', () => {
   });
 
   it('books from the confirm call when the webhook has not arrived, and charges the saved card after the install', async () => {
-    const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(1, { contact: { ...contact, phone: '+16175550111' } }), 'ob-book-010')).json());
+    // This customer ticks "Text me updates": the consent reaches their record when the booking is confirmed.
+    const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(1, { contact: { ...contact, phone: '+16175550111', textUpdates: true } }), 'ob-book-010')).json());
     payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now); // the provider knows; the webhook is not delivered
     expect(OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-010')).json()).status).toBe('confirmed');
 
     const jobId = (await owner.query<{ job_id: string }>('select job_id from booking.online_bookings where id = $1', [created.id])).rows[0]?.job_id ?? '';
+    expect(await count("select count(*)::int n from booking.customers c join jobs.jobs j on j.customer_id = c.id where j.id = $1 and c.texts_ok", [jobId])).toBe(1);
     let job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/assign`, 'owner', org, { version: 2, userId: ids.tech }, 'ob-job-001')).json());
     for (const [i, to] of (['en_route', 'on_site', 'installed'] as const).entries()) {
       job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/transitions`, 'tech', org, { to, version: job.version }, `ob-job-t${i}`)).json());
@@ -483,6 +485,8 @@ describe('online booking', () => {
     payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now);
     await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-020');
     const jobId = (await owner.query<{ job_id: string }>('select job_id from booking.online_bookings where id = $1', [created.id])).rows[0]?.job_id ?? '';
+    // This customer did not tick "Text me updates": no texts.
+    expect(await count("select count(*)::int n from booking.customers c join jobs.jobs j on j.customer_id = c.id where j.id = $1 and not c.texts_ok", [jobId])).toBe(1);
     let job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/assign`, 'owner', org, { version: 2, userId: ids.tech }, 'ob-job-020')).json());
     for (const [i, to] of (['en_route', 'on_site', 'installed'] as const).entries()) {
       job = Job.parse(await (await send('POST', `/v1/jobs/${jobId}/transitions`, 'tech', org, { to, version: job.version }, `ob-job-2${i}`)).json());

@@ -42,7 +42,8 @@ describe('worker health', () => {
 
 describe('worker configuration', () => {
   const db = 'postgres://lugsy_workers.ref:pw@pooler.example.com:5432/postgres';
-  const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com', S3_BUCKET: 'lugsy-media', S3_ACCESS_KEY_ID: 'fixture-key', S3_SECRET_ACCESS_KEY: 'fixture-secret' };
+  // Storage, and the public links every deployment's messages need.
+const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com', S3_BUCKET: 'lugsy-media', S3_ACCESS_KEY_ID: 'fixture-key', S3_SECRET_ACCESS_KEY: 'fixture-secret' , TRACK_URL_TEMPLATE: 'https://track.example.com/#{token}', STAFF_APP_URL: 'https://tech.example.com' };
 
   it('runs locally with defaults and no TLS', () => {
     const c = loadConfig({ DATABASE_URL: db });
@@ -88,6 +89,8 @@ describe('worker configuration', () => {
       PAYMENTS_PROVIDER: 'stripe',
       STRIPE_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'),
       STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'),
+      MESSAGING_EMAIL_PROVIDER: 'off',
+      MESSAGING_SMS_PROVIDER: 'off',
     };
     expect(() =>
       loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'production', ...stripe, ...s3 }),
@@ -109,5 +112,16 @@ describe('worker configuration', () => {
     expect(() => loadConfig({ ...base, STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'https://storage.example.com' })).toThrow(/needs S3_ENDPOINT, S3_BUCKET/);
     expect(loadConfig({ ...base, ...s3 })).toMatchObject({ STORAGE_PROVIDER: 's3', S3_REGION: 'auto', S3_FORCE_PATH_STYLE: true });
     expect(loadConfig({ DATABASE_URL: db }).STORAGE_PROVIDER).toBe('memory');
+  });
+
+  it('sends messages through a real provider in production, with public links on any deployment', () => {
+    const staging = { DATABASE_URL: `${db}?sslmode=no-verify`, NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value', ...s3 };
+    expect(loadConfig(staging)).toMatchObject({ MESSAGING_EMAIL_PROVIDER: 'test', MESSAGING_SMS_PROVIDER: 'test' });
+    expect(() => loadConfig({ ...staging, MESSAGING_EMAIL_PROVIDER: 'resend' })).toThrow(/needs RESEND_API_KEY and MESSAGING_EMAIL_FROM/);
+    expect(loadConfig({ ...staging, MESSAGING_EMAIL_PROVIDER: 'resend', RESEND_API_KEY: ['fixture', 'resend', 'value'].join('-'), MESSAGING_EMAIL_FROM: 'notify@example.com' }).MESSAGING_EMAIL_PROVIDER).toBe('resend');
+    expect(() => loadConfig({ ...staging, TRACK_URL_TEMPLATE: 'http://localhost:5174/#{token}' })).toThrow(/TRACK_URL_TEMPLATE must be a public https address/);
+    expect(() => loadConfig({ ...staging, TRACK_URL_TEMPLATE: 'https://track.example.com/' })).toThrow(/TRACK_URL_TEMPLATE/);
+    const production = { DATABASE_URL: db, NODE_ENV: 'production', DATABASE_SSL_CA: '-----BEGIN CERTIFICATE-----\\nX\\n-----END CERTIFICATE-----', PAYMENTS_PROVIDER: 'stripe', STRIPE_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'), STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'), ...s3 };
+    expect(() => loadConfig(production)).toThrow(/Production sends real messages/);
   });
 });

@@ -24,14 +24,15 @@ import { prefixRange, searchWords } from '../domain/search';
 
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : new Date(String(d)).toISOString());
 
-const CUSTOMER_COLUMNS = 'id, name, email, phone, marketing_ok, version, created_at, updated_at, erased_at';
-type CustomerRow = { id: string; name: string; email: string | null; phone: string | null; marketing_ok: boolean; version: number; created_at: Date; updated_at: Date; erased_at: Date | null };
+const CUSTOMER_COLUMNS = 'id, name, email, phone, marketing_ok, texts_ok, version, created_at, updated_at, erased_at';
+type CustomerRow = { id: string; name: string; email: string | null; phone: string | null; marketing_ok: boolean; texts_ok: boolean; version: number; created_at: Date; updated_at: Date; erased_at: Date | null };
 const toCustomer = (r: CustomerRow): Customer => ({
   id: r.id,
   name: r.name,
   email: r.email,
   phone: r.phone,
   marketingOk: r.marketing_ok,
+  textsOk: r.texts_ok,
   version: r.version,
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
@@ -100,7 +101,7 @@ async function findDuplicates(tx: Tx, email: string | null, phone: string | null
   return rows.map((r) => r.id);
 }
 
-export async function createCustomer(tx: Tx, input: z.output<typeof CreateCustomerRequest>): Promise<CreateResult> {
+export async function createCustomer(tx: Tx, input: Omit<z.output<typeof CreateCustomerRequest>, 'textsOk'> & { textsOk?: boolean | undefined }): Promise<CreateResult> {
   const email = input.email?.toLowerCase() ?? null;
   const phone = input.phone ?? null;
   if (!input.allowDuplicate) {
@@ -108,10 +109,11 @@ export async function createCustomer(tx: Tx, input: z.output<typeof CreateCustom
     if (existing.length > 0) return { ok: false, reason: 'possible_duplicate', existing };
   }
   const { rows } = await tx.query<CustomerRow>(
-    `insert into booking.customers (org_id, name, email, phone, marketing_ok)
-     values ((select core.current_org_id()), $1, $2, $3, $4)
+    `insert into booking.customers (org_id, name, email, phone, marketing_ok, texts_ok)
+     values ((select core.current_org_id()), $1, $2, $3, $4, $5)
      returning ${CUSTOMER_COLUMNS}`,
-    [input.name, email, phone, input.marketingOk],
+    // Texts need a phone to go to; consent without one is not recorded.
+    [input.name, email, phone, input.marketingOk, (input.textsOk ?? false) && phone !== null],
   );
   const customer = toCustomer(first(rows));
   await emit(tx, 'customer.created', { type: 'customer', id: customer.id }, {
@@ -119,6 +121,7 @@ export async function createCustomer(tx: Tx, input: z.output<typeof CreateCustom
     hasEmail: customer.email !== null,
     hasPhone: customer.phone !== null,
     marketingOk: customer.marketingOk,
+    textsOk: customer.textsOk,
   });
   return { ok: true, customer };
 }
@@ -170,7 +173,7 @@ export type UpdateResult =
   | { ok: false; reason: 'possible_duplicate'; existing: string[] }
   | { ok: false; reason: 'version_conflict'; currentVersion: number };
 
-const UPDATABLE = { name: 'name', email: 'email', phone: 'phone', marketingOk: 'marketing_ok' } as const;
+const UPDATABLE = { name: 'name', email: 'email', phone: 'phone', marketingOk: 'marketing_ok', textsOk: 'texts_ok' } as const;
 
 export async function updateCustomer(tx: Tx, customerId: string, patch: z.output<typeof UpdateCustomerRequest>): Promise<UpdateResult> {
   if (!patch.allowDuplicate) {
@@ -184,6 +187,8 @@ export async function updateCustomer(tx: Tx, customerId: string, patch: z.output
     values.push(v ?? null);
     return `${UPDATABLE[k]} = $${values.length}`;
   });
+  // Removing the phone withdraws texts too: consent was for that number.
+  if ('phone' in patch && patch.phone === null) sets.push('texts_ok = false');
   const { rows } = await tx.query<CustomerRow>(
     `update booking.customers set ${sets.join(', ')} where id = $1 and version = $2 and erased_at is null returning ${CUSTOMER_COLUMNS}`,
     values,
@@ -398,7 +403,7 @@ export async function removeLocation(tx: Tx, customerId: string, locationId: str
 export async function eraseCustomer(tx: Tx, customerId: string): Promise<Customer | null> {
   const { rows } = await tx.query<CustomerRow>(
     `update booking.customers
-        set name = 'Erased customer', email = null, phone = null, user_id = null, marketing_ok = false, erased_at = now()
+        set name = 'Erased customer', email = null, phone = null, user_id = null, marketing_ok = false, texts_ok = false, erased_at = now()
       where id = $1 and erased_at is null
       returning ${CUSTOMER_COLUMNS}`,
     [customerId],

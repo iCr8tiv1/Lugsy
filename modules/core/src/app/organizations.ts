@@ -233,6 +233,19 @@ export async function listInvitations(tx: Tx): Promise<InvitationView[]> {
   return rows.map(toInvitation);
 }
 
+/** One invitation with who sent it, for the invitation email. Null when it is not in this organization. */
+export async function invitationForMessage(tx: Tx, invitationId: string): Promise<(InvitationView & { invitedByName: string }) | null> {
+  const { rows } = await tx.query<InvitationRow & { invited_by_name: string }>(
+    `select i.id, i.email, i.role_keys, i.status, (i.status = 'pending' and i.expires_at <= now()) as expired, i.expires_at, i.created_at,
+            u.display_name as invited_by_name
+       from core.invitations i join core.users u on u.id = i.invited_by
+      where i.id = $1`,
+    [invitationId],
+  );
+  const r = rows[0];
+  return r ? { ...toInvitation(r), invitedByName: r.invited_by_name } : null;
+}
+
 export type CreateInvitationResult =
   | { ok: true; invitation: InvitationView }
   | { ok: false; reason: 'beyond_your_roles' | 'already_member' | 'already_invited' | 'seat_limit' }
