@@ -114,7 +114,15 @@ export const ListJobsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().max(200).optional(),
 });
-export const JobPage = z.object({ items: z.array(Job), nextCursor: z.string().nullable() });
+/** A job in a list, with the labels an office needs to scan it: who, roughly where, and who is on it. */
+export const JobListItem = Job.extend({
+  /** Null once the customer has been erased. */
+  customerName: z.string().nullable(),
+  city: z.string().nullable(),
+  assigneeName: z.string().nullable(),
+});
+export type JobListItem = z.infer<typeof JobListItem>;
+export const JobPage = z.object({ items: z.array(JobListItem), nextCursor: z.string().nullable() });
 
 const JobParams = z.object({ jobId: id });
 

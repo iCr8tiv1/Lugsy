@@ -53,10 +53,11 @@ export function Suggestions({ board, active, onOpen, onLoaded }: { board: Board;
 
   const decide = async (s: Suggestion, decision: 'accept' | 'reject', reason?: string) => {
     setBusy(s.id);
+    // The card leaves at once; if the API refuses, the refresh in finally brings back the true list.
+    setItems((cur) => cur?.filter((x) => x.id !== s.id) ?? null);
+    setRejecting(null);
     try {
       await client.call('decideSuggestion', { params: { suggestionId: s.id }, body: { decision, version: s.version, ...(reason ? { reason } : {}) }, idempotencyKey: `decide-${s.id}-${s.version}` });
-      setItems((cur) => cur?.filter((x) => x.id !== s.id) ?? null);
-      setRejecting(null);
       if (decision === 'accept' && s.detail.kind === 'late_risk') onOpen(s.detail.jobId);
       else toast(decision === 'accept' ? 'Marked as ordered.' : `Dismissed. It won’t come back ${s.detail.kind === 'late_risk' ? 'for this job today' : 'for a week'}.`);
     } catch (e) {

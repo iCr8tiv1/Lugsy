@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Customer, CustomerDetail, Quote, TireOffer } from '@lugsy/contracts';
 import { TIRE_SIZE_PATTERN } from '@lugsy/contracts/light';
-import { Loading, money, Panel, toast, todayIn, useConsole, useLoad, useSave } from '../components/ui';
+import { money, Panel, phoneText, toast, todayIn, useConsole, useLoad, useSave } from '../components/ui';
 import { zonedToUtc } from './JobPanel';
 
 /*
@@ -30,25 +30,31 @@ export function readSize(raw: string): string | null {
 
 const WINDOWS = [8, 10, 12, 14, 16].map((h) => ({ start: `${String(h).padStart(2, '0')}:00`, end: `${String(h + 2).padStart(2, '0')}:00`, label: `${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'} – ${h + 2 > 12 ? h + 2 - 12 : h + 2}${h + 2 >= 12 ? ' pm' : ' am'}` }));
 
+type Tire = { description: string; unitPriceCents: number; productId?: string };
+
+/*
+ * One screen for the whole call (ADR 0034): every step is in view, the price appears as soon as the
+ * customer, vehicle and tires are known (no separate "Price it"), and the total with "Book the job"
+ * stays in the footer however far the office has scrolled.
+ */
 export function NewJob({ onClose, onBooked }: { onClose: () => void; onBooked: (jobId: string) => void }) {
   const { client, org } = useConsole();
   const [customer, setCustomer] = useState<Customer | null>(null);
   const detail = useLoad(() => (customer ? client.call('getCustomer', { params: { customerId: customer.id } }) : Promise.resolve(null)), [customer?.id]);
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [count, setCount] = useState(4);
-  const [tire, setTire] = useState<{ description: string; unitPriceCents: number; productId?: string } | null>(null);
+  const [tire, setTire] = useState<Tire | null>(null);
   const [locationId, setLocationId] = useState<string | null>(null);
   const [day, setDay] = useState(todayIn(org.timeZone));
-  const [slot, setSlot] = useState(WINDOWS[1]!);
+  const [slot, setSlot] = useState<(typeof WINDOWS)[number] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const quoteSave = useSave('createQuote');
   const accept = useSave('acceptQuote');
   const book = useSave('createJob');
 
-  const d = detail.data;
+  const d = detail.data && customer && detail.data.id === customer.id ? detail.data : null;
   const vehicle = d?.vehicles.find((v) => v.id === vehicleId) ?? null;
-  // Anything that changes the price throws away the old quote.
-  useEffect(() => setQuote(null), [customer?.id, vehicleId, count, tire]);
+  const location = d?.locations.find((l) => l.id === locationId) ?? null;
   // A customer with one vehicle or one address has it picked for them.
   useEffect(() => {
     if (!d) return;
@@ -56,105 +62,126 @@ export function NewJob({ onClose, onBooked }: { onClose: () => void; onBooked: (
     if (d.locations.length === 1 && !locationId) setLocationId(d.locations[0]!.id);
   }, [d, vehicleId, locationId]);
 
-  const when = { start: zonedToUtc(`${day}T${slot.start}`, org.timeZone), end: zonedToUtc(`${day}T${slot.end}`, org.timeZone) };
-  const inPast = Date.parse(when.end) <= Date.now();
-  const ready = customer && vehicleId && tire && locationId && !inPast;
+  // The price follows what was picked: anything that changes it prices again, a moment later.
+  const priceKey = customer && vehicleId && tire ? JSON.stringify([customer.id, vehicleId, count, tire]) : null;
+  useEffect(() => {
+    setQuote(null);
+    if (!priceKey || !customer || !tire) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      const q = await quoteSave.run({ body: { customerId: customer.id, ...(vehicleId ? { vehicleId } : {}), tire, tireCount: count } });
+      if (live && q) setQuote(q);
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [priceKey]);
 
-  const price = async () => {
-    if (!customer || !tire) return;
-    const q = await quoteSave.run({ body: { customerId: customer.id, ...(vehicleId ? { vehicleId } : {}), tire, tireCount: count } });
-    if (q) setQuote(q);
-  };
+  const windowFor = (w: (typeof WINDOWS)[number]) => ({ start: zonedToUtc(`${day}T${w.start}`, org.timeZone), end: zonedToUtc(`${day}T${w.end}`, org.timeZone) });
+  const passed = (w: (typeof WINDOWS)[number]) => Date.parse(windowFor(w).end) <= Date.now();
+  useEffect(() => {
+    if (slot && passed(slot)) setSlot(null);
+  }, [day]);
+  const ready = Boolean(quote && locationId && slot && !passed(slot));
+
   const confirm = async () => {
-    if (!quote || !locationId) return;
+    if (!quote || !locationId || !slot) return;
     const accepted = quote.status === 'accepted' ? quote : await accept.run({ params: { quoteId: quote.id }, body: { version: quote.version } });
     if (!accepted) return;
     setQuote(accepted);
-    const job = await book.run({ body: { quoteId: accepted.id, locationId, window: when } });
+    const job = await book.run({ body: { quoteId: accepted.id, locationId, window: windowFor(slot) } });
     if (job) {
       toast('Job booked. Its tires are being ordered.');
       onBooked(job.id);
     }
   };
 
+  const reset = () => { setCustomer(null); setVehicleId(null); setLocationId(null); setTire(null); };
+  const stepOf = !customer ? 1 : !vehicleId ? 2 : !tire ? 3 : !locationId ? 4 : !slot ? 5 : 6;
+  const vehicleName = vehicle ? [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ') : null;
+  const problem = quoteSave.error ? (quoteSave.code === 'pricing.no_published_price_list' ? 'Publish a price list on the Prices screen first.' : quoteSave.error) : (accept.error || book.error) ? (book.code === 'job.window_in_past' ? 'That window has already passed. Pick another.' : (accept.error ?? book.error)) : null;
+
   return (
-    <Panel title="New job" onClose={onClose}>
-      <Step n={1} title="Customer" done={Boolean(customer)}>
-        {customer ? (
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span><b>{customer.name}</b>{customer.phone ? <span className="muted"> · {customer.phone}</span> : null}</span>
-            <button className="btn link small" onClick={() => { setCustomer(null); setVehicleId(null); setLocationId(null); setTire(null); }}>Change</button>
+    <Panel
+      title="New job"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <div className="foot-total">
+            <span className="muted small">{quote ? `${count} tire${count === 1 ? '' : 's'}, fitted` : priceKey ? 'Pricing…' : 'Total'}</span>
+            <span className="num">{quote ? money(quote.totalCents, quote.currency) : '—'}</span>
           </div>
-        ) : (
-          <FindCustomer onPick={setCustomer} />
-        )}
-      </Step>
+          {problem && <p className="error small foot-problem">{problem}</p>}
+          <button className="btn primary big" disabled={!ready || accept.busy || book.busy} onClick={() => void confirm()}>{book.busy || accept.busy ? 'Booking…' : 'Book the job'}</button>
+        </>
+      }
+    >
+      <div className="book">
+        <div className="book-steps">
+          <Step n={1} title="Customer" state={customer ? 'done' : 'now'}>
+            {customer ? (
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span><b>{customer.name}</b>{customer.phone ? <span className="muted"> {phoneText(customer.phone)}</span> : null}</span>
+                <button className="btn link small" onClick={reset}>Change</button>
+              </div>
+            ) : <FindCustomer onPick={setCustomer} />}
+          </Step>
+          <Step n={2} title="Vehicle" state={vehicleId ? 'done' : stepOf === 2 ? 'now' : 'later'}>
+            {customer && (d ? <PickVehicle key={d.id} detail={d} vehicleId={vehicleId} onPick={setVehicleId} onAdded={(id) => { detail.reload(); setVehicleId(id); }} /> : <span className="skel" style={{ height: 44 }} />)}
+          </Step>
+          <Step n={3} title="Tires" state={tire ? 'done' : stepOf === 3 ? 'now' : 'later'}>
+            {customer && vehicleId && <PickTires size={vehicle?.frontTireSize ?? null} count={count} onCount={setCount} tire={tire} onPick={setTire} />}
+          </Step>
+          <Step n={4} title="Address" state={locationId ? 'done' : stepOf === 4 ? 'now' : 'later'}>
+            {d && tire && <PickLocation key={d.id} detail={d} locationId={locationId} onPick={setLocationId} onAdded={(id) => { detail.reload(); setLocationId(id); }} />}
+          </Step>
+          <Step n={5} title="When" state={slot ? 'done' : stepOf === 5 ? 'now' : 'later'}>
+            {tire && locationId && (
+              <div className="form">
+                <label className="field" style={{ maxWidth: 220 }}>Day<input className="input" type="date" min={todayIn(org.timeZone)} value={day} onChange={(e) => setDay(e.target.value)} /></label>
+                <div className="slots" role="radiogroup" aria-label="Arrival window">
+                  {WINDOWS.map((w) => (
+                    <button key={w.start} role="radio" aria-checked={slot?.start === w.start} className={slot?.start === w.start ? 'on' : ''} disabled={passed(w)} onClick={() => setSlot(w)}>{w.label}</button>
+                  ))}
+                </div>
+                {WINDOWS.every(passed) && <p className="muted small">Every window today has passed: pick another day.</p>}
+              </div>
+            )}
+          </Step>
+        </div>
 
-      {customer && (
-        <Step n={2} title="Vehicle" done={Boolean(vehicleId)}>
-          {/* Until this customer's details arrive, the last answer may still be the empty one from before. */}
-          {d && d.id === customer.id ? (
-            <PickVehicle key={d.id} detail={d} vehicleId={vehicleId} onPick={setVehicleId} onAdded={(id) => { detail.reload(); setVehicleId(id); }} />
-          ) : (
-            <Loading state={detail}>{() => null}</Loading>
+        <aside className="book-summary card" aria-label="Booking summary">
+          <h3>Summary</h3>
+          <dl className="sum-list">
+            <div><dt>Customer</dt><dd className={customer ? '' : 'none'}>{customer?.name ?? 'Not chosen'}</dd></div>
+            <div><dt>Vehicle</dt><dd className={vehicle ? '' : 'none'}>{vehicleName || (vehicle ? 'Vehicle' : 'Not chosen')}{vehicle?.frontTireSize ? <span className="muted"> {vehicle.frontTireSize}</span> : null}</dd></div>
+            <div><dt>Tires</dt><dd className={tire ? '' : 'none'}>{tire ? `${count} × ${tire.description}` : 'Not chosen'}</dd></div>
+            <div><dt>Address</dt><dd className={location ? '' : 'none'}>{location ? `${location.address.line1}, ${location.address.city}` : 'Not chosen'}</dd></div>
+            <div><dt>When</dt><dd className={slot ? '' : 'none'}>{slot ? `${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))}, ${slot.label}` : 'Not chosen'}</dd></div>
+          </dl>
+          {quote && (
+            <table className="sum-lines">
+              <tbody>
+                {quote.lines.map((l, i) => <tr key={i}><td>{l.quantity > 1 ? `${l.quantity} × ` : ''}{l.description}</td><td className="tnum" style={{ textAlign: 'right' }}>{money(l.totalCents, quote.currency)}</td></tr>)}
+              </tbody>
+            </table>
           )}
-        </Step>
-      )}
-
-      {customer && vehicleId && (
-        <Step n={3} title="Tires" done={Boolean(tire)}>
-          <PickTires size={vehicle?.frontTireSize ?? null} count={count} onCount={setCount} tire={tire} onPick={setTire} />
-        </Step>
-      )}
-
-      {customer && d && d.id === customer.id && tire && (
-        <Step n={4} title="Address" done={Boolean(locationId)}>
-          <PickLocation key={d.id} detail={d} locationId={locationId} onPick={setLocationId} onAdded={(id) => { detail.reload(); setLocationId(id); }} />
-        </Step>
-      )}
-
-      {customer && tire && locationId && (
-        <Step n={5} title="When" done={!inPast}>
-          <div className="two">
-            <label className="field">Day<input className="input" type="date" min={todayIn(org.timeZone)} value={day} onChange={(e) => setDay(e.target.value)} /></label>
-            <label className="field">Arrival window<select className="input" value={slot.start} onChange={(e) => setSlot(WINDOWS.find((w) => w.start === e.target.value)!)}>{WINDOWS.map((w) => <option key={w.start} value={w.start}>{w.label}</option>)}</select></label>
-          </div>
-          {inPast && <p className="error">That window has already passed.</p>}
-        </Step>
-      )}
-
-      {ready && (
-        <Step n={6} title="Price and book" done={false}>
-          {!quote ? (
-            <>
-              {quoteSave.error && <p className="error">{quoteSave.code === 'pricing.no_published_price_list' ? 'Publish a price list on the Prices screen first.' : quoteSave.error}</p>}
-              <button className="btn primary" disabled={quoteSave.busy} onClick={() => void price()}>Price it</button>
-            </>
-          ) : (
-            <>
-              <table>
-                <tbody>
-                  {quote.lines.map((l, i) => <tr key={i}><td>{l.quantity > 1 ? `${l.quantity} × ` : ''}{l.description}</td><td className="num">{money(l.totalCents, quote.currency)}</td></tr>)}
-                  <tr><th>Total</th><th className="num">{money(quote.totalCents, quote.currency)}</th></tr>
-                </tbody>
-              </table>
-              <p className="muted small">The customer pays after the fitting: the technician takes the card on site.</p>
-              {(accept.error || book.error) && <p className="error">{book.code === 'job.window_in_past' ? 'That window has already passed. Pick another.' : (accept.error ?? book.error)}</p>}
-              <div className="row"><button className="btn primary" disabled={accept.busy || book.busy} onClick={() => void confirm()}>Book the job</button></div>
-            </>
-          )}
-        </Step>
-      )}
+          <p className="muted small">The customer pays after the fitting. A card they saved when booking online is charged automatically.</p>
+        </aside>
+      </div>
     </Panel>
   );
 }
 
-function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) {
+function Step({ n, title, state, children }: { n: number; title: string; state: 'done' | 'now' | 'later'; children: ReactNode }) {
   return (
-    <div className="card step">
-      <h3><span className={`step-n${done ? ' done' : ''}`}>{done ? '✓' : n}</span>{title}</h3>
-      <div style={{ marginTop: 8 }}>{children}</div>
-    </div>
+    <section className={`step ${state}`} aria-label={title}>
+      <span className={`step-n ${state === 'later' ? '' : state}`} aria-hidden="true">{state === 'done' ? '✓' : n}</span>
+      <h3>{title}</h3>
+      {state !== 'later' && children && <div className="step-body">{children}</div>}
+    </section>
   );
 }
 
@@ -175,7 +202,7 @@ function FindCustomer({ onPick }: { onPick: (c: Customer) => void }) {
       {search.length >= 3 && (
         <div className="picks">
           {(found.data ?? []).map((c) => (
-            <button key={c.id} className="pick" onClick={() => onPick(c)}><b>{c.name}</b><span className="muted small">{[c.phone, c.email].filter(Boolean).join(' · ')}</span></button>
+            <button key={c.id} className="pick" onClick={() => onPick(c)}><b>{c.name}</b><span className="muted small">{[c.phone ? phoneText(c.phone) : null, c.email].filter(Boolean).join(' · ')}</span></button>
           ))}
           {found.data && found.data.length === 0 && <p className="muted small">Nobody on file matches.</p>}
         </div>
@@ -268,16 +295,18 @@ function PickTires({ size, count, onCount, tire, onPick }: { size: string | null
   const label = (o: TireOffer) => `${o.brand} ${o.model} ${o.size}`;
   return (
     <>
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 10, marginBottom: 10 }}>
         <span className="muted small">How many</span>
-        {[1, 2, 3, 4, 5, 6].map((n) => <button key={n} className={`btn small${count === n ? ' primary' : ''}`} onClick={() => onCount(n)}>{n}</button>)}
+        <div className="slots" role="radiogroup" aria-label="How many tires">
+          {[1, 2, 3, 4, 5, 6].map((n) => <button key={n} role="radio" aria-checked={count === n} className={count === n ? 'on' : ''} onClick={() => onCount(n)}>{n}</button>)}
+        </div>
       </div>
       {!size && <p className="muted small">No tire size on file for this vehicle: enter the tire below.</p>}
       {size && offers.data && offers.data.length === 0 && <p className="muted small">You don’t sell a tire in {size} yet (Prices screen). Enter it below.</p>}
       <div className="picks">
         {(offers.data ?? []).map((o) => (
           <button key={o.id} className={`pick${tire?.description === label(o) ? ' on' : ''}`} onClick={() => { setOther(false); onPick({ description: label(o), unitPriceCents: o.unitPriceCents, ...(o.productId ? { productId: o.productId } : {}) }); }}>
-            <b>{o.brand} {o.model}</b><span className="muted small">{o.size} · {money(o.unitPriceCents, o.currency)} each</span>
+            <b>{o.brand} {o.model}</b><span className="muted small">{o.size}, {money(o.unitPriceCents, o.currency)} each</span>
           </button>
         ))}
       </div>

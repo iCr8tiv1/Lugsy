@@ -15,7 +15,11 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
       <div className="app">
         <header className="head"><div className="head-row"><span className="sub">{state.org.name}</span></div><h1 className="h">Today's route</h1></header>
         <SyncBar />
-        <div className="empty">{state.loading ? <><span className="spinner" /> <p>Loading your day…</p></> : <p>Your day has not loaded yet. It will appear when you have signal.</p>}</div>
+        {state.loading ? (
+          <main className="content" aria-busy="true" aria-label="Loading your day">
+            {[0, 1, 2].map((i) => <div key={i} className="card skel-stop"><span className="skel" /><div><span className="skel" style={{ width: '60%', height: 15 }} /><span className="skel" style={{ width: '85%', height: 12, marginTop: 10 }} /><span className="skel" style={{ width: '40%', height: 12, marginTop: 8 }} /></div></div>)}
+          </main>
+        ) : <div className="empty"><p>Your day has not loaded yet. It will appear when you have signal.</p></div>}
       </div>
     );
   }

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { Customer } from '@lugsy/contracts';
-import { Loading, Panel, toast, useConsole, useLoad, useSave } from '../components/ui';
+import { IconPlus } from '../components/icons';
+import { Loading, Panel, phoneText, toast, useConsole, useItem, useLoad, useSave } from '../components/ui';
 
 /** Customers: type-ahead search, details with vehicles and places, and adding one. */
 export function Customers() {
   const { client, can } = useConsole();
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // #customers/<id> opens a customer (the command bar's search lands here); #customers/new adds one.
+  const [item, setItem] = useItem('customers');
+  const open = item && item !== 'new' ? item : null;
+  const adding = item === 'new' && can('customers.manage');
+  const setOpen = (id: string | null) => setItem(id);
   useEffect(() => {
     const t = setTimeout(() => setSearch(typed.trim()), 250);
     return () => clearTimeout(t);
@@ -21,21 +25,21 @@ export function Customers() {
         <h1>Customers</h1>
         <div className="row">
           <input className="input search" type="search" placeholder="Search name, email or phone" aria-label="Search customers" value={typed} onChange={(e) => setTyped(e.target.value)} />
-          {can('customers.manage') && <button className="btn primary" onClick={() => setAdding(true)}>Add customer</button>}
+          {can('customers.manage') && <button className="btn primary" onClick={() => setItem('new')}><IconPlus />Add customer</button>}
         </div>
       </div>
       <Loading state={list}>
         {() => (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Customers">
-            <table>
+          <div className="table-wrap stack" tabIndex={0} role="region" aria-label="Customers">
+            <table className="people-table">
               <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Texts</th></tr></thead>
               <tbody>
                 {list.data!.items.map((c) => (
                   <tr key={c.id} className="click" onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(c.id)}>
-                    <td>{c.erasedAt ? <span className="muted">Erased customer</span> : c.name}</td>
-                    <td>{c.email ?? <span className="muted">—</span>}</td>
-                    <td>{c.phone ?? <span className="muted">—</span>}</td>
-                    <td>{c.textsOk ? <span className="badge ok">Agreed</span> : <span className="muted small">No</span>}</td>
+                    <td className="c-name">{c.erasedAt ? <span className="muted">Erased customer</span> : <b>{c.name}</b>}</td>
+                    <td className="c-email">{c.email ?? <span className="muted">—</span>}</td>
+                    <td className="c-phone tnum">{c.phone ? <a href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}>{phoneText(c.phone)}</a> : <span className="muted">—</span>}</td>
+                    <td className="c-texts">{c.textsOk ? <span className="badge ok">Texts OK</span> : <span className="muted small">No texts</span>}</td>
                   </tr>
                 ))}
                 {list.data!.items.length === 0 && <tr><td colSpan={4} className="empty">{search ? 'Nobody matches.' : 'No customers yet.'}</td></tr>}
@@ -45,7 +49,7 @@ export function Customers() {
         )}
       </Loading>
       {open && <CustomerPanel customerId={open} onClose={() => setOpen(null)} onChanged={list.reload} />}
-      {adding && <NewCustomer onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); list.reload(); setOpen(c.id); }} />}
+      {adding && <NewCustomer onClose={() => setItem(null)} onCreated={(c) => { list.reload(); setOpen(c.id); }} />}
     </div>
   );
 }
@@ -66,7 +70,7 @@ function CustomerPanel({ customerId, onClose, onChanged }: { customerId: string;
                 <h3>{c.name}</h3>
                 <dl className="facts" style={{ marginTop: 8 }}>
                   <dt>Email</dt><dd>{c.email ?? '—'}</dd>
-                  <dt>Phone</dt><dd>{c.phone ?? '—'}</dd>
+                  <dt>Phone</dt><dd>{c.phone ? <a href={`tel:${c.phone}`}>{phoneText(c.phone)}</a> : '—'}</dd>
                   <dt>Texts</dt>
                   <dd>
                     {c.textsOk ? 'Agreed to texts about bookings' : 'No texts'}

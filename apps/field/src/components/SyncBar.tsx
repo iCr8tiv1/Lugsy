@@ -48,10 +48,10 @@ export function SyncBar() {
               <div className="section-title" style={{ margin: '0 0 8px' }}>Not saved</div>
               {state.outbox.failed.map((f) => (
                 <div className="queue-item" key={f.action.id}>
-                  <Alert style={{ color: 'var(--bad)' }} />
+                  <Alert style={{ color: 'var(--bad-ink)' }} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600 }}>{f.action.label}</div>
-                    <div className="small" style={{ color: 'var(--bad)' }}>{f.title}{f.detail ? ` ${f.detail}` : ''}</div>
+                    <div className="small" style={{ color: 'var(--bad-ink)' }}>{f.title}{f.detail ? ` ${f.detail}` : ''}</div>
                   </div>
                   <button className="btn ghost small" onClick={() => void session.dismissFailed(f.action.id)}>Dismiss</button>
                 </div>
@@ -65,7 +65,7 @@ export function SyncBar() {
             ) : (
               state.outbox.queue.map((a) => (
                 <div className="queue-item" key={a.id}>
-                  <Cloud style={{ color: 'var(--warn)' }} />
+                  <Cloud style={{ color: 'var(--amber-ink)' }} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600 }}>{a.label}</div>
                     <div className="small muted">Saved {new Date(a.queuedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{a.kind === 'photo' ? ' · photo' : ''}</div>

@@ -28,6 +28,11 @@ const cases = [
     code: "export { createMemoryTenancy } from '../../../modules/core/src/testing';\n",
     rule: 'test-doubles-only-in-tests',
   },
+  {
+    file: 'modules/jobs/src/__boundary_violation__.ts',
+    code: "export { initTheme } from '../../../packages/design/src/theme';\n",
+    rule: 'design-is-for-apps',
+  },
 ];
 
 let failed = false;

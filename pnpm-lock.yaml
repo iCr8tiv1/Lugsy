@@ -175,6 +175,9 @@ importers:
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@lugsy/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@lugsy/identity':
         specifier: workspace:*
         version: link:../../adapters/identity
@@ -212,6 +215,9 @@ importers:
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@lugsy/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@lugsy/field-client':
         specifier: workspace:*
         version: link:../../packages/field-client
@@ -258,6 +264,9 @@ importers:
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@lugsy/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@lugsy/payments-adapter':
         specifier: workspace:*
         version: link:../../adapters/payments
@@ -651,6 +660,12 @@ importers:
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
+
+  packages/design:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
 
   packages/field-client:
     dependencies:

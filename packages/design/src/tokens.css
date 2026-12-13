@@ -1,0 +1,94 @@
+/*
+ * LUGSY design tokens (ADR 0034). One palette, two themes, shared by every app.
+ *
+ * Light: a cool road-grey canvas with white work surfaces and the brand navy as the anchor colour.
+ * Dark: navy-black, not neutral black, so it still reads as LUGSY at night in a van.
+ * "Needs you" is road-sign amber in both. Apps use these names only, never raw colours, so both
+ * themes come for free.
+ */
+:root {
+  color-scheme: light;
+  /* Surfaces, from the page back to the most raised layer */
+  --canvas: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #f7f9fb;
+  --raised: #ffffff;
+  --sunken: #e9edf2;
+  /* Text */
+  --ink: #0f1e33;
+  --ink-2: #4f5b6e;
+  --ink-3: #66717f;
+  --on-accent: #ffffff;
+  /* Lines */
+  --line: #e2e7ee;
+  --line-2: #cfd6e0;
+  /* Brand */
+  --navy: #112842;
+  --navy-2: #1b3557;
+  --navy-ink: #c6d0de;
+  --blue: #0750c6;
+  --blue-hover: #0644a8;
+  --blue-soft: #e8f0fd;
+  --blue-ink: #0750c6;
+  /* Meaning */
+  --amber: #e8a317;
+  --amber-soft: #fdf3dc;
+  --amber-ink: #7a5300;
+  --ok: #16794c;
+  --ok-soft: #e2f4ea;
+  --bad: #c62828;
+  --bad-soft: #fde7e6;
+  --bad-ink: #a51d1d;
+  /* Depth: surfaces separate by shade and shadow, not hard borders */
+  --shadow-1: 0 1px 2px rgba(15, 30, 51, 0.06), 0 1px 1px rgba(15, 30, 51, 0.04);
+  --shadow-2: 0 4px 12px rgba(15, 30, 51, 0.08), 0 1px 3px rgba(15, 30, 51, 0.06);
+  --shadow-3: 0 18px 48px rgba(15, 30, 51, 0.18), 0 4px 12px rgba(15, 30, 51, 0.08);
+  --scrim: rgba(10, 20, 36, 0.42);
+  --focus: 0 0 0 3px color-mix(in srgb, var(--blue) 35%, transparent);
+  /* Shape: radius follows hierarchy (controls < cards < sheets) */
+  --r-1: 8px;
+  --r-2: 12px;
+  --r-3: 16px;
+  --r-4: 22px;
+  /* Type */
+  --font-text: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: Montserrat, Inter, system-ui, sans-serif;
+  /* Motion: quick, and only where it shows what changed */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-fast: 120ms;
+  --t-med: 200ms;
+  --t-slow: 320ms;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #0a1424;
+  --surface: #101d31;
+  --surface-2: #13233a;
+  --raised: #172a44;
+  --sunken: #08111f;
+  --ink: #e7edf6;
+  --ink-2: #a3b0c4;
+  --ink-3: #8796ad;
+  --line: #1f3350;
+  --line-2: #2b4467;
+  --navy: #0d1d33;
+  --navy-2: #182d4b;
+  --navy-ink: #a9b7cb;
+  --blue: #2a6be0;
+  --blue-hover: #3a78ea;
+  --blue-soft: #132c55;
+  --blue-ink: #8db6ff;
+  --amber: #f2b33a;
+  --amber-soft: #3a2c0c;
+  --amber-ink: #f6c766;
+  --ok: #3fbf7f;
+  --ok-soft: #0f3324;
+  --bad: #ff6b63;
+  --bad-soft: #3d1716;
+  --bad-ink: #ff8f88;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(3, 8, 16, 0.6);
+}

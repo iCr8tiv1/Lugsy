@@ -499,3 +499,31 @@ export async function planningFacts(
   }
   return { locations, vehicles };
 }
+
+/**
+ * Labels for a list of jobs: each customer's name (null once erased) and each place's city. Never the street
+ * address or contact details: the list shows who and roughly where, the job panel shows the rest.
+ */
+export async function jobListLabels(
+  tx: Tx,
+  refs: { customerIds: readonly string[]; locationIds: readonly string[] },
+): Promise<{ customers: Map<string, string | null>; cities: Map<string, string> }> {
+  const customers = new Map<string, string | null>();
+  const cities = new Map<string, string>();
+  if (refs.customerIds.length > 0) {
+    const c = await tx.query<{ id: string; name: string; erased_at: Date | null }>(
+      'select id, name, erased_at from booking.customers where id = any($1::uuid[])',
+      [refs.customerIds],
+    );
+    for (const r of c.rows) customers.set(r.id, r.erased_at ? null : r.name);
+  }
+  if (refs.locationIds.length > 0) {
+    const l = await tx.query<{ id: string; city: string | null }>(
+      `select l.id, l.address->>'city' as city from booking.locations l join booking.customers c on c.id = l.customer_id
+        where l.id = any($1::uuid[]) and c.erased_at is null`,
+      [refs.locationIds],
+    );
+    for (const r of l.rows) if (r.city) cities.set(r.id, r.city);
+  }
+  return { customers, cities };
+}

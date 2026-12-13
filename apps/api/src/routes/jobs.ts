@@ -1,4 +1,6 @@
+import { jobListLabels } from '@lugsy/booking';
 import { endpoints } from '@lugsy/contracts';
+import { memberDisplayNames } from '@lugsy/core';
 import { assignTechnician, candidatesFor, rescheduleWithCapacity, type Availability } from '@lugsy/dispatch';
 import { createJob, getJob, getJobSite, listJobs, transitionJob } from '@lugsy/jobs';
 import { ApiError } from '../errors';
@@ -55,7 +57,19 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
     const { tx, principal } = ctx.org();
     const r = await listJobs(tx, principal, query);
     if (!r.ok) throw new ApiError(400, 'request.bad_cursor', 'That cursor is not valid', 'Use nextCursor from a previous page.');
-    return { items: r.items, nextCursor: r.nextCursor };
+    // A list is scanned by who and where: names come from booking and core through their public
+    // interfaces, two set-based reads per page, never one per job.
+    const unique = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => x !== null))];
+    // One transaction runs one query at a time, so these are sequential on purpose.
+    const labels = await jobListLabels(tx, { customerIds: unique(r.items.map((j) => j.customerId)), locationIds: unique(r.items.map((j) => j.locationId)) });
+    const assignees = await memberDisplayNames(tx, unique(r.items.map((j) => j.assignedUserId)));
+    const items = r.items.map((j) => ({
+      ...j,
+      customerName: labels.customers.get(j.customerId) ?? null,
+      city: labels.cities.get(j.locationId) ?? null,
+      assigneeName: j.assignedUserId ? (assignees.get(j.assignedUserId) ?? null) : null,
+    }));
+    return { items, nextCursor: r.nextCursor };
   });
 
   route(endpoints.transitionJob, async ({ params, body }, ctx) => {

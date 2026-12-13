@@ -264,6 +264,9 @@ describe('jobs through the API', () => {
 
     const mine = JobPage.parse(await (await send('GET', `/v1/jobs?assignedTo=me&from=${encodeURIComponent(hours(29))}`, 'tech', ids.fleet)).json());
     expect(mine.items.map((j) => j.id)).toContain(job.id);
+    // The list carries what an office scans by: who, roughly where, and who is on it. Never the street.
+    expect(mine.items.find((j) => j.id === job.id)).toMatchObject({ customerName: 'Job Through Api', city: 'Boston', assigneeName: 'Tess Tech' });
+    expect(JSON.stringify(mine)).not.toContain(address.line1);
   });
 
   it('names the problem with a move: missing reason, reserved status, or not allowed', async () => {
