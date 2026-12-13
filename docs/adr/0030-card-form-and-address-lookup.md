@@ -1,7 +1,7 @@
 # 0030. The booking site's card form and address lookup
 
 - Status: accepted
-- Date: 2026-12-16
+- Date: 2026-12-13
 
 ## Context
 ADR 0029 left two gaps before the booking site can take real customers. Staging saves a pretend card

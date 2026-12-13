@@ -121,4 +121,68 @@ describe('the technician session', () => {
     expect(session.day()!.stops).toHaveLength(5);
     expect(session.notice()).toMatch(/No signal/);
   });
+
+  /** Drives a stop through arrival and the whole checklist to installed, with signal. */
+  async function install(s: FieldSession, jobId: string) {
+    await s.advance(jobId);
+    await s.advance(jobId);
+    const by = (key: string) => s.checklist(jobId)!.items.find((i) => i.key === key)!;
+    await s.photoStep(jobId, by('photo_before'), png(), 'image/png');
+    await s.confirmStep(jobId, by('inspect_wheels'));
+    await s.measureStep(jobId, by('torque_lugs'), 95);
+    await s.measureStep(jobId, by('pressure_set'), 35);
+    await s.photoStep(jobId, by('photo_after'), png(), 'image/png');
+    await s.photoStep(jobId, by('customer_signature'), png(), 'image/png');
+    expect(await s.advance(jobId)).toEqual({ ok: true });
+  }
+
+  it('takes payment on site once the install has sent, and a declined card can be tried again', async () => {
+    const { s, demo } = await start();
+    await s.clockIn();
+    const jobId = s.day()!.stops[1]!.jobId; // booked by phone: no saved card
+    demo.setOffline(true);
+    await install(s, jobId);
+    // Payment waits for "Job complete" to reach the server.
+    expect(s.jobSynced(jobId)).toBe(false);
+    demo.setOffline(false);
+    await s.syncNow();
+    expect(s.jobSynced(jobId)).toBe(true);
+    expect(await s.payments(jobId)).toEqual([]);
+
+    const started = await s.startPayment(jobId);
+    expect(started).toMatchObject({ publicKey: null, account: null, payment: { status: 'pending', savedCard: false, provider: 'test' } });
+    expect((await s.startPayment(jobId)).payment.id).toBe(started.payment.id); // asking again: the same payment
+    expect(await s.finishTestPayment(jobId, 'declined')).toMatchObject({ status: 'pending', failureCode: 'card_declined' });
+    expect(await s.finishTestPayment(jobId, 'succeeded')).toMatchObject({ status: 'captured', failureCode: null });
+    await s.refresh();
+    expect(s.jobStatus(jobId)).toBe('paid');
+  });
+
+  it('charges the card saved at booking without the technician doing anything', async () => {
+    const { s } = await start();
+    await s.clockIn();
+    const jobId = s.day()!.stops[0]!.jobId; // booked online with a saved card
+    await install(s, jobId);
+    await s.syncNow();
+    expect(await s.payments(jobId)).toMatchObject([{ status: 'pending', savedCard: true, failureCode: null }]);
+  });
+
+  it('clocks out, offline too, but not before the clock-in itself has sent', async () => {
+    const { s, demo } = await start();
+    demo.setOffline(true);
+    await s.clockIn();
+    expect(s.clockedIn()).toBe(true);
+    expect(await s.clockOut()).toMatchObject({ ok: false });
+    demo.setOffline(false);
+    await s.syncNow();
+    demo.setOffline(true);
+    expect(await s.clockOut()).toEqual({ ok: true });
+    expect([s.clockedIn(), s.clockedOut()]).toEqual([false, true]);
+    expect(await s.clockOut()).toMatchObject({ ok: false });
+    demo.setOffline(false);
+    await s.syncNow();
+    expect(s.getState().outbox).toEqual({ queue: [], failed: [] });
+    expect(s.getState().day!.shift!.clockOutAt).not.toBeNull();
+    expect(s.clockedOut()).toBe(true);
+  });
 });

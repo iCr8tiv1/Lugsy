@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Sheet, useField } from './ui';
 
-export function AccountSheet({ onClose }: { onClose: () => void }) {
+export function AccountSheet({ onClose, onClockOut }: { onClose: () => void; onClockOut: (() => void) | null }) {
   const [state, session] = useField();
   const [confirming, setConfirming] = useState<number | null>(null);
 
@@ -24,6 +24,9 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           </div>
           <div className="small muted">This is a demo with made-up customers. It starts fresh when you reload.</div>
         </div>
+      )}
+      {onClockOut && confirming === null && (
+        <button className="btn ghost" style={{ width: '100%', marginTop: 12 }} onClick={onClockOut}>Clock out</button>
       )}
       {confirming !== null ? (
         <div className="card" style={{ marginTop: 12 }}>

@@ -1,7 +1,7 @@
 # 0028. Customer messages and live tracking
 
 - Status: accepted
-- Date: 2026-12-14
+- Date: 2026-12-12
 
 ## Context
 Customers need to hear that they are booked, when the technician is on the way, and when the job is

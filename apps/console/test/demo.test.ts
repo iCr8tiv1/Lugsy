@@ -104,4 +104,24 @@ describe('the console demo', () => {
     const job = jobs.items.find((j) => j.status === 'assigned') ?? jobs.items[0]!;
     await expect(call('transitionJob', { params: { jobId: job.id }, body: { to: 'en_route', version: job.version + 5 } })).rejects.toMatchObject({ status: 409 });
   });
+
+  it('takes payment, refunds and keeps a balanced ledger in the API’s shapes', async () => {
+    const jobs = (await call('listJobs')) as { items: Array<{ id: string; status: string; totalCents: number }> };
+    const installed = jobs.items.find((j) => j.status === 'installed')!;
+    const paid = jobs.items.find((j) => j.status === 'paid')!;
+    type P = { id: string; status: string; failureCode: string | null; savedCard: boolean; amountCents: number; refundedCents: number };
+    const [declined] = ((await call('listJobPayments', { params: { jobId: installed.id } })) as { items: P[] }).items;
+    expect(declined).toMatchObject({ status: 'pending', savedCard: true, failureCode: 'insufficient_funds' });
+    expect(((await call('createJobPayment', { params: { jobId: installed.id } })) as { payment: P }).payment.id).toBe(declined!.id);
+    expect(await call('completeTestPayment', { params: { jobId: installed.id }, body: { outcome: 'succeeded' } })).toMatchObject({ status: 'captured', failureCode: null });
+    expect(await call('getJob', { params: { jobId: installed.id } })).toMatchObject({ status: 'paid' });
+
+    const [p] = ((await call('listJobPayments', { params: { jobId: paid.id } })) as { items: P[] }).items;
+    await expect(call('requestRefund', { params: { paymentId: p!.id }, body: { amountCents: p!.amountCents + 1, reason: 'other' } })).rejects.toMatchObject({ status: 422 });
+    expect(await call('requestRefund', { params: { paymentId: p!.id }, body: { amountCents: 2500, reason: 'service_issue' } })).toMatchObject({ status: 'partially_refunded', refundedCents: 2500 });
+    const ledger = (await call('getJobLedger', { params: { jobId: paid.id } })) as { totals: { debitCents: number; creditCents: number } };
+    expect(ledger.totals.debitCents).toBe(ledger.totals.creditCents);
+    expect(ledger.totals.debitCents).toBe(p!.amountCents + 2500);
+    await expect(call('createJobPayment', { params: { jobId: paid.id } })).rejects.toMatchObject({ status: 409 });
+  });
 });

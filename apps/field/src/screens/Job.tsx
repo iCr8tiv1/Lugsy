@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChecklistItem } from '@lugsy/contracts';
 import type { ChecklistView } from '@lugsy/field-client';
 import { Back, Camera, Car, Check, Gauge, Nav, Pen, Phone, Pin, Tire } from '../components/icons';
+import { PaymentCard } from '../components/PaymentCard';
 import { MeasureSheet, SignatureSheet, unitLabel } from '../components/StepSheets';
 import { SyncBar } from '../components/SyncBar';
 import { isFinished, mapsLink, timeWindow, toast, useField, vehicleName } from '../components/ui';
@@ -110,6 +111,7 @@ export function Job({ jobId, back, openJob }: { jobId: string; back: () => void;
       </div>
       <SyncBar />
       <main className="content">
+        {['installed', 'paid', 'closed'].includes(status) && <PaymentCard jobId={jobId} status={status} />}
         <div className="card facts">
           {site?.customer && !site.customer.erased && <div className="fact"><Phone /><div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{site.customer.name}</div>{site.customer.phone && <div className="small muted">{formatPhone(site.customer.phone)}</div>}</div></div>}
           {site?.vehicle && <div className="fact"><Car /><div>{vehicleName(site, '')}{site.vehicle.trim ? ` ${site.vehicle.trim}` : ''}{site.vehicle.plate ? <span className="muted"> · {site.vehicle.plate}</span> : null}</div></div>}
@@ -141,10 +143,10 @@ export function Job({ jobId, back, openJob }: { jobId: string; back: () => void;
             </div>
           </>
         )}
-        {finished && (
+        {(status === 'cancelled' || status === 'failed') && (
           <div className="card" style={{ textAlign: 'center' }}>
-            <div className="h" style={{ fontSize: 18, color: 'var(--ok)' }}>Job complete</div>
-            <div className="small muted">Payment and the receipt are handled by the office.</div>
+            <div className="h" style={{ fontSize: 18 }}>{status === 'cancelled' ? 'Job cancelled' : 'Job not completed'}</div>
+            <div className="small muted">The office has the details.</div>
           </div>
         )}
       </main>

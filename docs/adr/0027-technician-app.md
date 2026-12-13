@@ -1,7 +1,7 @@
 # 0027. The technician app
 
 - Status: accepted
-- Date: 2026-12-14
+- Date: 2026-12-12
 
 ## Context
 Step 16 built the field API: progress, the checklist, photos and signatures, and GPS points, all safe to send

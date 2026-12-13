@@ -3,7 +3,7 @@ import type { Context, Hono } from 'hono';
 import { endpoints, problem } from '@lugsy/contracts';
 import { isUuid } from '@lugsy/core';
 import { jobPaymentFacts } from '@lugsy/jobs';
-import { NEEDS_ATTENTION, RETRY_LATER, applyProviderEvent, cardSetupByRef, type ApplyResult, createPayment, getProviderAccount, ledgerForJob, listJobPayments, requestRefund, setProviderAccount } from '@lugsy/money';
+import { NEEDS_ATTENTION, RETRY_LATER, applyProviderEvent, cardSetupByRef, type ApplyResult, createPayment, getPayment, getProviderAccount, ledgerForJob, listJobPayments, pendingPaymentForJob, requestRefund, setProviderAccount } from '@lugsy/money';
 import type { Tx } from '@lugsy/core';
 import type { ApiDeps } from '../deps';
 import { confirmFromWebhook, lockBookingOfCard } from '../online-booking/flow';
@@ -53,8 +53,15 @@ export function paymentRoutes(route: ReturnType<typeof createRouter>, deps: ApiD
 
   route(endpoints.createJobPayment, async ({ params }, ctx) => {
     const r = await viaProvider(() => createPayment(ctx.org().tx, deps.payments, params.jobId));
-    if (r.ok) return { payment: r.payment, clientSecret: r.clientSecret };
+    if (r.ok) {
+      // The provider's own card form takes the payment into the organization's account. The test
+      // provider has no form: staging apps show a pretend-card button instead (completeTestPayment).
+      const hasForm = deps.payments.key !== 'test';
+      return { payment: r.payment, clientSecret: r.clientSecret, publicKey: hasForm ? (deps.paymentsPublicKey ?? null) : null, account: hasForm ? r.accountRef : null };
+    }
     switch (r.reason) {
+      case 'no_saved_card': // only asked for by the workers' automatic charge
+        throw new Error('unreachable: the API never limits a payment to a saved card');
       case 'job_not_found':
         throw new ApiError(404, 'job.not_found', 'Job not found');
       case 'job_not_payable':
@@ -86,6 +93,29 @@ export function paymentRoutes(route: ReturnType<typeof createRouter>, deps: ApiD
       case 'exceeds_refundable':
         throw new ApiError(422, 'refund.exceeds_refundable', 'That is more than is left to refund', `At most ${r.availableCents} cents can be refunded now.`);
     }
+  });
+
+  /*
+   * Staging only (ADR 0031): finishes the job's pending payment as the test provider's webhook would, so
+   * a pilot can be walked end to end without a real card. Refused unless the test provider is running,
+   * which itself is refused in production. The event goes through the same applyProviderEvent as the
+   * webhook: the ledger, the job's paid status and the events are exactly what a real payment produces.
+   */
+  route(endpoints.completeTestPayment, async ({ params, body }, ctx) => {
+    if (deps.payments.key !== 'test' || !deps.completeTestCard) throw new ApiError(404, 'payment.test_unavailable', 'Test payments work only with the test payment provider');
+    const { tx } = ctx.org();
+    await requireJob(tx, params.jobId);
+    const p = await pendingPaymentForJob(tx, params.jobId);
+    if (!p || p.provider !== 'test') throw new ApiError(409, 'payment.not_pending', 'This job has no payment waiting for a card', 'Start the payment first.');
+    const eventId = `evt_test_${randomUUID().replace(/-/g, '')}`;
+    const common = { eventId, orgId: ctx.org().principal.orgId, lugsyId: p.id, accountRef: p.accountRef, providerRef: p.providerRef };
+    const result = await applyProviderEvent(tx, 'test', body.outcome === 'succeeded'
+      ? { kind: 'payment_succeeded', ...common, amountCents: p.amountCents, currency: p.currency }
+      : { kind: 'payment_failed', ...common, failureCode: 'card_declined' });
+    if (result !== 'applied') throw new ApiError(409, 'payment.not_pending', `The payment could not be finished (${result})`);
+    const payment = await getPayment(tx, p.id);
+    if (!payment) throw new Error('payment vanished');
+    return payment;
   });
 
   route(endpoints.getJobLedger, async ({ params }, ctx) => {

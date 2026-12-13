@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { AccountSheet } from '../components/AccountSheet';
 import { Chevron, Clock, User } from '../components/icons';
 import { SyncBar } from '../components/SyncBar';
-import { clockTime, dayLabel, isFinished, statusChip, timeWindow, toast, useField, vehicleName } from '../components/ui';
+import { clockTime, dayLabel, isFinished, Sheet, statusChip, timeWindow, toast, useField, vehicleName } from '../components/ui';
 
 export function Today({ openJob }: { openJob: (jobId: string) => void }) {
   const [state, session] = useField();
   const [account, setAccount] = useState(false);
+  const [clockingOut, setClockingOut] = useState(false);
   const day = session.day();
 
   if (!day) {
@@ -24,9 +25,11 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
   const tiresOnVan = stops.filter((s) => !isFinished(s.status)).reduce((n, s) => n + s.tires.reduce((m, t) => m + t.quantity, 0), 0);
   const next = stops.find((s) => !isFinished(s.status));
   const clockedIn = session.clockedIn();
+  const clockedOut = session.clockedOut();
   const shift = day.shift;
 
   async function primary() {
+    if (shift && clockedIn && !next) return setClockingOut(true);
     if (shift && !clockedIn) {
       await session.clockIn();
       toast('Clocked in. Have a good day.');
@@ -40,8 +43,9 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
     openJob(next.jobId);
   }
 
-  const primaryLabel = shift && !clockedIn ? 'Clock in to start your day'
-    : !next ? null
+  const primaryLabel = shift && clockedOut ? null
+    : shift && !clockedIn ? 'Clock in to start your day'
+    : !next ? (shift ? 'Clock out' : null)
       : next.status === 'assigned' ? `Head to stop ${next.sequence}`
         : `Continue stop ${next.sequence}`;
 
@@ -51,9 +55,11 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
         <div className="head-row">
           <span className="sub">{dayLabel(day.date)}{day.van ? ` · ${day.van.name}` : ''}</span>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {shift && (clockedIn
-              ? <span className="pill on-navy live">{shift.clockInAt ? `Clocked in ${clockTime(shift.clockInAt, day.timeZone)}` : 'Clocked in'}</span>
-              : <span className="pill on-navy"><Clock width={14} height={14} />Not clocked in</span>)}
+            {shift && (clockedOut
+              ? <span className="pill on-navy"><Clock width={14} height={14} />{shift.clockOutAt ? `Clocked out ${clockTime(shift.clockOutAt, day.timeZone)}` : 'Clocked out'}</span>
+              : clockedIn
+                ? <span className="pill on-navy live">{shift.clockInAt ? `Clocked in ${clockTime(shift.clockInAt, day.timeZone)}` : 'Clocked in'}</span>
+                : <span className="pill on-navy"><Clock width={14} height={14} />Not clocked in</span>)}
             <button className="icon-btn" aria-label="Account and settings" onClick={() => setAccount(true)}><User /></button>
           </div>
         </div>
@@ -104,9 +110,40 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
         )}
       </main>
       {primaryLabel && (
-        <div className="dock"><div className="dock-inner"><button className="btn primary" onClick={() => void primary()}>{primaryLabel}</button></div></div>
+        <div className="dock"><div className="dock-inner"><button className={`btn ${!next && clockedIn ? 'dark' : 'primary'}`} onClick={() => void primary()}>{primaryLabel}</button></div></div>
       )}
-      {account && <AccountSheet onClose={() => setAccount(false)} />}
+      {account && <AccountSheet onClose={() => setAccount(false)} onClockOut={clockedIn ? () => { setAccount(false); setClockingOut(true); } : null} />}
+      {clockingOut && <ClockOutSheet onClose={() => setClockingOut(false)} />}
     </div>
+  );
+}
+
+/** Ending the shift: says what is left open first, so nothing is forgotten at the end of the day. */
+function ClockOutSheet({ onClose }: { onClose: () => void }) {
+  const [, session] = useField();
+  const day = session.day();
+  const [busy, setBusy] = useState(false);
+  const stops = day?.stops ?? [];
+  const open = stops.filter((s) => !isFinished(session.jobStatus(s.jobId))).length;
+  const unpaid = stops.filter((s) => session.jobStatus(s.jobId) === 'installed').length;
+
+  async function clockOut() {
+    setBusy(true);
+    const r = await session.clockOut();
+    setBusy(false);
+    toast(r.ok ? 'Clocked out. Good work today.' : r.message);
+    if (r.ok) onClose();
+  }
+
+  return (
+    <Sheet title="Clock out?" onClose={onClose}>
+      {open > 0 && <p className="note">{open === 1 ? '1 stop is' : `${open} stops are`} not finished. The office will see {open === 1 ? 'it' : 'them'} as still open.</p>}
+      {unpaid > 0 && <p className="note">{unpaid === 1 ? '1 finished job has' : `${unpaid} finished jobs have`} not been paid yet.</p>}
+      {open === 0 && unpaid === 0 && <p className="muted small">Every stop is done and paid. Location sharing stops when you clock out.</p>}
+      <div className="actions">
+        <button className="btn ghost" onClick={onClose}>Not yet</button>
+        <button className="btn dark" disabled={busy} onClick={() => void clockOut()}>Clock out</button>
+      </div>
+    </Sheet>
   );
 }

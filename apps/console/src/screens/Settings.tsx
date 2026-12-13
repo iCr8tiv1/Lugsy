@@ -9,7 +9,7 @@ import { Loading, toast, useConsole, useLoad, useSave } from '../components/ui';
  */
 
 const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
-const bookingBase = (import.meta.env.VITE_LUGSY_BOOKING_URL as string | undefined)?.replace(/\/$/, '') ?? null;
+const bookingBase = (import.meta.env.VITE_LUGSY_BOOKING_URL as string | undefined)?.replace(/\/$/, '') || null;
 
 /** A missing resource (no booking page yet, no payment account yet) is an answer, not a failure. */
 const orNull = <T,>(p: Promise<T>): Promise<T | null> => p.catch((e) => (e instanceof LugsyApiError && e.status === 404 ? null : Promise.reject(e)));

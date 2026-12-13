@@ -23,13 +23,18 @@ export function createTestPaymentsProvider(options: { webhookSecret: string; ref
       payments.set(providerRef, { paymentId: input.paymentId, orgId: input.orgId, amountCents: input.amountCents, currency: input.currency, accountRef: input.accountRef });
       const clientSecret = `${providerRef}_secret_test`;
       if (input.savedCard) {
-        const known = [...setups.values()].some((x) => x.customerRef === input.savedCard?.customerRef && x.paymentMethodRef === input.savedCard?.paymentMethodRef);
+        // A card this provider saved, here or in another process (the API saves cards, the workers charge
+        // them): its references carry the test prefixes. Anything else is unknown, as at a real provider.
+        const known =
+          [...setups.values()].some((x) => x.customerRef === input.savedCard?.customerRef && x.paymentMethodRef === input.savedCard?.paymentMethodRef) ||
+          (input.savedCard.customerRef.startsWith('test_cus_') && input.savedCard.paymentMethodRef.startsWith('test_pm_'));
         if (!known || savedCardOutcome === 'declined') return { providerRef, clientSecret, declineCode: known ? 'card_declined' : 'payment_method_unknown' };
       }
       return { providerRef, clientSecret };
     },
     async paymentSecret(providerRef) {
-      if (!payments.has(providerRef)) throw Object.assign(new Error('No such payment intent'), { name: 'ProviderError', status: 404, code: 'resource_missing' });
+      // Payments started by another process (the workers charge saved cards) are known by their prefix.
+      if (!payments.has(providerRef) && !providerRef.startsWith('test_pi_')) throw Object.assign(new Error('No such payment intent'), { name: 'ProviderError', status: 404, code: 'resource_missing' });
       return `${providerRef}_secret_test`;
     },
     async setupCard(input) {

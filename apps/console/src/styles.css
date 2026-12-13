@@ -127,3 +127,7 @@ dl.facts dd { margin: 0; }
 .pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; cursor: pointer; color: inherit; }
 .pick:hover { border-color: #b9c7da; }
 .pick.on { border-color: var(--blue); box-shadow: 0 0 0 2px #dbe7fb; }
+
+/* Payments on the job panel (ADR 0031) */
+.pay-row { padding: 10px 0; border-top: 1px solid var(--line); margin-top: 8px; }
+.pay-row:first-of-type { border-top: 0; }

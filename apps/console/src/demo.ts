@@ -1,4 +1,4 @@
-import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion, type DistributorAccount, type StockLocation, type SupplierOrder, type JobException, type TireOffer } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion, type DistributorAccount, type StockLocation, type SupplierOrder, type JobException, type Payment, type TireOffer } from '@lugsy/contracts';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 
 /*
@@ -57,7 +57,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
   const plan: Array<[number, number, string, number, string[]]> = [
     // customer, tech, status, start hour, exceptions
     [0, 0, 'installed', 8, []], [1, 0, 'on_site', 10, ['running_late']], [2, 0, 'assigned', 12, []], [3, 0, 'assigned', 14, []],
-    [4, 1, 'installed', 8, []], [5, 1, 'en_route', 10, []], [6, 1, 'tires_ordered', 13, ['tires_late']],
+    [4, 1, 'paid', 8, []], [5, 1, 'en_route', 10, []], [6, 1, 'tires_ordered', 13, ['tires_late']],
     [7, 2, 'en_route', 9, []], [8, 2, 'assigned', 11, []], [9, 2, 'assigned', 15, []],
   ];
   const jobs: DemoJob[] = plan.map(([ci, ti, status, h, exceptions], i) => {
@@ -83,7 +83,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
 
   const NEXT: Record<string, string[]> = {
     booked: ['on_hold', 'cancelled'], tires_ordered: ['on_hold', 'cancelled'], tires_received: ['on_hold', 'cancelled'], assigned: ['en_route', 'on_hold', 'cancelled'],
-    en_route: ['on_site', 'on_hold'], on_site: ['installed', 'failed'], on_hold: ['cancelled'], installed: ['closed'],
+    en_route: ['on_site', 'on_hold'], on_site: ['installed', 'failed'], on_hold: ['cancelled'], installed: ['paid'], paid: ['closed'],
   };
   const out = (j: DemoJob): Job => ({ ...j, nextStatuses: (NEXT[j.status] ?? []) as Job['status'][], customer: undefined, van: undefined, exceptions: undefined } as unknown as Job);
   const job = (id: string) => {
@@ -631,5 +631,97 @@ export const extraHandlers: Record<string, (i: { params?: Record<string, string>
     const changes = Object.fromEntries(Object.entries(i.body ?? {}).filter(([key]) => key !== 'version'));
     Object.assign(o, changes, { updatedAt: now(), version: o.version + 1 });
     return o;
+  };
+}
+
+// Payments in the demo, on the test provider as on staging: the first installed job's saved card was
+// declined (the technician takes another card, or the office finishes it with the test card), and an
+// earlier job was paid with the card saved at booking, so refunds and the ledger can be tried.
+{
+  type Input = Parameters<(typeof extraHandlers)[string]>[0];
+  type State = Parameters<(typeof extraHandlers)[string]>[1];
+  type Line = { txnId: string; account: string; debitCents: number; creditCents: number; currency: 'USD'; memo: string | null; postedAt: string };
+  const now = () => new Date().toISOString();
+  const id = (k: number) => `0190f3c4-0000-7000-8000-0000000${String(k).padStart(5, '0')}`;
+  let k = 95000;
+  let payments: Payment[] | null = null;
+  const ledger = new Map<string, Line[]>();
+  const REVENUE: Record<string, string> = { tire: 'revenue.tires', service: 'revenue.service', fee: 'revenue.fees', discount: 'revenue.discounts', tax: 'liability.sales_tax' };
+  const book = (j: Job, p: Payment) => {
+    const txnId = id((k += 1));
+    const lines: Line[] = [{ txnId, account: 'asset.provider_clearing', debitCents: p.amountCents, creditCents: 0, currency: 'USD', memo: 'Card payment', postedAt: now() }];
+    for (const l of j.lines) lines.push({ txnId, account: REVENUE[l.kind] ?? 'revenue.service', debitCents: 0, creditCents: l.totalCents, currency: 'USD', memo: l.description, postedAt: now() });
+    ledger.set(j.id, [...(ledger.get(j.id) ?? []), ...lines]);
+  };
+  const all = (s: State): Payment[] => {
+    if (payments) return payments;
+    payments = [];
+    const installed = s.jobs.find((j) => j.status === 'installed');
+    const paid = s.jobs.find((j) => j.status === 'paid');
+    const base = { refundedCents: 0, currency: 'USD', provider: 'test', savedCard: true, refunds: [], version: 1 };
+    if (installed) payments.push({ ...base, id: id(94001), jobId: installed.id, status: 'pending', amountCents: installed.totalCents, failureCode: 'insufficient_funds', createdAt: s.at(10, 5) });
+    if (paid) {
+      const p: Payment = { ...base, id: id(94002), jobId: paid.id, status: 'captured', amountCents: paid.totalCents, failureCode: null, version: 2, createdAt: s.at(9, 52) };
+      payments.push(p);
+      book(paid, p);
+    }
+    return payments;
+  };
+  const jobOf = (i: Input, s: State) => {
+    const j = s.jobs.find((x) => x.id === i.params?.jobId);
+    if (!j) throw fail(404, 'job.not_found', 'Job not found');
+    return j;
+  };
+  const LIVE = ['pending', 'authorized', 'captured', 'partially_refunded'];
+
+  extraHandlers.listJobPayments = (i: Input, s: State) => ({ items: all(s).filter((p) => p.jobId === jobOf(i, s).id) });
+  extraHandlers.createJobPayment = (i: Input, s: State) => {
+    const j = jobOf(i, s);
+    if (j.status === 'paid' || j.status === 'closed') throw fail(409, 'payment.already_paid', 'This job is already paid');
+    if (j.status !== 'installed') throw fail(409, 'payment.job_not_payable', `A ${j.status} job cannot be paid yet`, 'Take payment once the job is installed.');
+    let p = all(s).find((x) => x.jobId === j.id && LIVE.includes(x.status));
+    if (p && p.status !== 'pending') throw fail(409, 'payment.already_paid', 'This job is already paid');
+    if (!p) {
+      p = { id: id((k += 1)), jobId: j.id, status: 'pending', amountCents: j.totalCents, refundedCents: 0, currency: 'USD', provider: 'test', failureCode: null, savedCard: false, refunds: [], version: 1, createdAt: now() };
+      all(s).push(p);
+    }
+    return { payment: p, clientSecret: `test_pi_${p.id.replace(/-/g, '')}_secret_test`, publicKey: null, account: null };
+  };
+  extraHandlers.completeTestPayment = (i: Input, s: State) => {
+    const j = jobOf(i, s);
+    const p = all(s).find((x) => x.jobId === j.id && x.status === 'pending');
+    if (!p) throw fail(409, 'payment.not_pending', 'This job has no payment waiting for a card', 'Start the payment first.');
+    if ((i.body?.outcome ?? 'succeeded') === 'declined') Object.assign(p, { failureCode: 'card_declined', version: p.version + 1 });
+    else {
+      Object.assign(p, { status: 'captured', failureCode: null, version: p.version + 1 });
+      book(j, p);
+      Object.assign(j, { status: 'paid', version: j.version + 1, updatedAt: now() });
+    }
+    return p;
+  };
+  extraHandlers.requestRefund = (i: Input, s: State) => {
+    const p = all(s).find((x) => x.id === i.params?.paymentId);
+    if (!p) throw fail(404, 'payment.not_found', 'Payment not found');
+    if (p.status !== 'captured' && p.status !== 'partially_refunded') throw fail(409, 'payment.not_refundable', `A ${p.status} payment cannot be refunded`);
+    const amount = Number(i.body?.amountCents);
+    const available = p.amountCents - p.refundedCents;
+    if (amount > available) throw fail(422, 'refund.exceeds_refundable', 'That is more than is left to refund', `At most ${available} cents can be refunded now.`);
+    // The demo's pretend provider refunds at once.
+    p.refunds = [...p.refunds, { id: id((k += 1)), amountCents: amount, status: 'succeeded', reason: i.body?.reason as Payment['refunds'][number]['reason'], failureCode: null, createdAt: now() }];
+    p.refundedCents += amount;
+    p.status = p.refundedCents === p.amountCents ? 'refunded' : 'partially_refunded';
+    p.version += 1;
+    const txnId = id((k += 1));
+    ledger.set(p.jobId, [
+      ...(ledger.get(p.jobId) ?? []),
+      { txnId, account: 'revenue.refunds', debitCents: amount, creditCents: 0, currency: 'USD', memo: 'Refund', postedAt: now() },
+      { txnId, account: 'asset.provider_clearing', debitCents: 0, creditCents: amount, currency: 'USD', memo: 'Refund', postedAt: now() },
+    ]);
+    return p;
+  };
+  extraHandlers.getJobLedger = (i: Input, s: State) => {
+    all(s);
+    const entries = ledger.get(jobOf(i, s).id) ?? [];
+    return { entries, totals: { debitCents: entries.reduce((n, e) => n + e.debitCents, 0), creditCents: entries.reduce((n, e) => n + e.creditCents, 0) } };
   };
 }

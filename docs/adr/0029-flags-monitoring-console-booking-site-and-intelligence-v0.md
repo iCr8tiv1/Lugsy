@@ -1,7 +1,7 @@
 # 0029. Feature flags, monitoring, the office console, the booking site and Intelligence v0
 
 - Status: accepted
-- Date: 2026-12-15
+- Date: 2026-12-12
 
 ## Context
 Step 18 puts three new user-facing surfaces in front of people: an office console, a customer booking
