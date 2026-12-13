@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Customer, CustomerDetail, Quote, TireOffer } from '@lugsy/contracts';
 import { TIRE_SIZE_PATTERN } from '@lugsy/contracts/light';
-import { money, Panel, toast, todayIn, useConsole, useLoad, useSave } from '../components/ui';
+import { money, Panel, phoneText, toast, todayIn, useConsole, useLoad, useSave } from '../components/ui';
 import { zonedToUtc } from './JobPanel';
 
 /*
@@ -123,7 +123,7 @@ export function NewJob({ onClose, onBooked }: { onClose: () => void; onBooked: (
           <Step n={1} title="Customer" state={customer ? 'done' : 'now'}>
             {customer ? (
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span><b>{customer.name}</b>{customer.phone ? <span className="muted"> {customer.phone}</span> : null}</span>
+                <span><b>{customer.name}</b>{customer.phone ? <span className="muted"> {phoneText(customer.phone)}</span> : null}</span>
                 <button className="btn link small" onClick={reset}>Change</button>
               </div>
             ) : <FindCustomer onPick={setCustomer} />}
@@ -202,7 +202,7 @@ function FindCustomer({ onPick }: { onPick: (c: Customer) => void }) {
       {search.length >= 3 && (
         <div className="picks">
           {(found.data ?? []).map((c) => (
-            <button key={c.id} className="pick" onClick={() => onPick(c)}><b>{c.name}</b><span className="muted small">{[c.phone, c.email].filter(Boolean).join('  ')}</span></button>
+            <button key={c.id} className="pick" onClick={() => onPick(c)}><b>{c.name}</b><span className="muted small">{[c.phone ? phoneText(c.phone) : null, c.email].filter(Boolean).join(' · ')}</span></button>
           ))}
           {found.data && found.data.length === 0 && <p className="muted small">Nobody on file matches.</p>}
         </div>

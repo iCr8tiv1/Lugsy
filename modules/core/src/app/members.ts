@@ -47,3 +47,16 @@ export async function memberDisplayName(tx: Tx, userId: string): Promise<string 
   );
   return rows[0]?.display_name ?? null;
 }
+
+/** Display names of active members, for lists that show who is assigned. Missing ids are simply absent. */
+export async function memberDisplayNames(tx: Tx, userIds: readonly string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  if (userIds.length === 0) return names;
+  const { rows } = await tx.query<{ user_id: string; display_name: string }>(
+    `select m.user_id, u.display_name from core.memberships m join core.users u on u.id = m.user_id
+      where m.user_id = any($1::uuid[]) and m.status = 'active'`,
+    [userIds],
+  );
+  for (const r of rows) names.set(r.user_id, r.display_name);
+  return names;
+}

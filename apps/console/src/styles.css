@@ -152,6 +152,19 @@ tbody tr.click:hover { background: var(--surface-2); }
 tbody tr.click:focus-visible { box-shadow: inset 3px 0 0 var(--blue); background: var(--blue-soft); border-radius: 0; }
 .card table th, .card table td { padding-left: 0; }
 .empty { padding: 36px 16px; text-align: center; color: var(--ink-2); }
+th.r, td.r { text-align: right; }
+/* Jobs: grouped by day, scanned by time, who and where */
+.jobs-table .day-row th { position: sticky; top: 41px; z-index: 1; background: var(--canvas); color: var(--ink); font: 700 13px var(--font-display); padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+.jobs-table .day-row:first-child th { padding-top: 10px; }
+.jobs-table .day-row span { margin-left: 8px; font: 500 12px var(--font-text); color: var(--ink-3); }
+.jobs-table .c-time { white-space: nowrap; font-weight: 600; width: 1%; }
+.jobs-table .c-who b { display: block; font-weight: 600; }
+.jobs-table .c-who small { color: var(--ink-3); font-size: 12px; }
+.jobs-table .c-work { color: var(--ink-2); }
+.jobs-table .c-total { font-weight: 600; white-space: nowrap; }
+.unassigned { color: var(--amber-ink); font-weight: 500; }
+.c-phone a { color: inherit; text-decoration: none; }
+.c-phone a:hover { color: var(--blue-ink); text-decoration: underline; }
 .error, .bad-text { color: var(--bad-ink); }
 
 .banner { padding: 11px 14px; border-radius: var(--r-2); background: var(--amber-soft); color: var(--amber-ink); font-weight: 500; }
@@ -333,6 +346,26 @@ main:focus { outline: none; box-shadow: none; }
   .tile .num { font-size: 24px; }
   th, td { padding: 10px 12px; }
   .table-wrap table { min-width: 620px; }
+  /* Lists people scan on a phone become stacked rows instead of a table that scrolls sideways */
+  .table-wrap.stack { overflow: visible; background: none; box-shadow: none; border: 0; }
+  .table-wrap.stack table { min-width: 0; }
+  .table-wrap.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-wrap.stack tbody { display: grid; gap: 8px; }
+  .table-wrap.stack tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 13px 14px; background: var(--surface); border-radius: var(--r-3); box-shadow: var(--shadow-1); }
+  .table-wrap.stack tbody td { padding: 0; border: 0; }
+  .table-wrap.stack tbody tr.day-row { display: block; background: none; box-shadow: none; padding: 10px 2px 0; }
+  .table-wrap.stack tbody tr.day-row th { position: static; padding: 0; border: 0; background: none; }
+  .jobs-table .c-time { grid-column: 1; grid-row: 1; }
+  .jobs-table .c-status { grid-column: 2; grid-row: 1; justify-self: end; }
+  .jobs-table .c-who { grid-column: 1 / -1; grid-row: 2; }
+  .jobs-table .c-who b { display: inline; margin-right: 6px; }
+  .jobs-table .c-work { grid-column: 1 / -1; grid-row: 3; font-size: 13px; }
+  .jobs-table .c-tech { grid-column: 1; grid-row: 4; font-size: 13px; color: var(--ink-2); }
+  .jobs-table .c-total { grid-column: 2; grid-row: 4; }
+  .table-wrap.stack tbody td.empty { grid-column: 1 / -1; }
+  .people-table .c-name { grid-column: 1; grid-row: 1; }
+  .people-table .c-texts { grid-column: 2; grid-row: 1; justify-self: end; }
+  .people-table .c-email, .people-table .c-phone { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
   .panel { border-radius: 0; }
   .panel-head, .panel-body { padding-left: 16px; padding-right: 16px; }
   .book { grid-template-columns: 1fr; }
@@ -348,3 +381,4 @@ main:focus { outline: none; box-shadow: none; }
 .foot-problem + .btn.big { margin-left: 0; }
 .sum-lines td { padding: 6px 0; font-size: 13px; border-bottom: 1px dashed var(--line); }
 .sum-lines tr:last-child td { border-bottom: 0; }
+a.plain { color: inherit; text-decoration: none; } a.plain:hover { text-decoration: underline; }

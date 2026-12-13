@@ -37,7 +37,17 @@ LUGSY blue, soft shadows instead of hard borders, Inter and Montserrat.
    the footer. Time windows are chips, and past windows are disabled.
 6. **Live feel without fake data.** Skeletons replace spinners where the layout is known, panels slide in,
    toasts rise in and away from controls, and all motion is turned off under `prefers-reduced-motion`.
-7. **Layouts by width, not by device.** The console has a full sidebar on desktops, an icon rail from 721 to
+7. **Lists carry what people scan by.** The jobs list returns `customerName`, `city` and `assigneeName`
+   with each job (`JobListItem`). The API composes them from booking's `jobListLabels` and core's
+   `memberDisplayNames`: two set-based reads per page, through public interfaces, never the street address
+   or contact details, and null once a customer is erased. Jobs are grouped by day; on phones, lists become
+   stacked rows instead of tables that scroll sideways. Phone numbers read as (813) 555-0142 and dial on tap.
+8. **Instant where it is safe.** An action that almost never fails and is easy to put back (dismissing a
+   suggestion, closing an exception) changes the screen at once and is put back if the API refuses. An
+   action the API may refuse on business rules (assigning, moving, rescheduling) waits for the answer,
+   then shows the job the API returned straight away, in the panel and in the list behind it, before the
+   refresh. The technician app already works this way through its offline queue.
+9. **Layouts by width, not by device.** The console has a full sidebar on desktops, an icon rail from 721 to
    1100px, and a drawer on phones. The drawer behaves like a dialog: focus moves into it, Esc closes it,
    focus returns to the menu button, and while closed it is `visibility: hidden` and out of the tab order.
 

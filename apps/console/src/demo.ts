@@ -171,7 +171,12 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
         .filter((j) => !query?.status || j.status === query.status)
         .filter((j) => query?.assignedTo !== 'none' || !j.assignedUserId)
         .sort((a, b) => a.window.start.localeCompare(b.window.start))
-        .map(out);
+        .map((j) => ({
+          ...out(j),
+          customerName: j.customer.name,
+          city: addedLocations.get(j.customer.id)?.find((l) => l.id === j.locationId)?.address.city ?? j.customer.city,
+          assigneeName: members.find((m) => m.userId === j.assignedUserId)?.name ?? null,
+        }));
       return { items, nextCursor: null };
     },
     getJob: ({ params }) => out(job(params!.jobId!)),

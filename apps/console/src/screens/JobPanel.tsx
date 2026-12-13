@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Job, JobException, JobStatus, Payment } from '@lugsy/contracts';
-import { EXCEPTION, Loading, money, Panel, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
+import { EXCEPTION, Loading, money, Panel, phoneText, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
 
 const NEEDS_REASON: readonly string[] = ['on_hold', 'cancelled', 'failed'];
 /** What the button says for each move. */
@@ -22,7 +22,7 @@ const SKIP: Record<string, string> = {
 };
 
 /** One job: who and where, the work, and what the office can do with it now. */
-export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose: () => void; onChanged?: () => void }) {
+export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose: () => void; onChanged?: (updated?: Job) => void }) {
   const { client, org, can } = useConsole();
   const tz = org.timeZone;
   const job = useLoad(() => client.call('getJob', { params: { jobId } }), [jobId]);
@@ -31,12 +31,14 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
   const exceptions = useLoad(() => (can('jobs.read') ? client.call('listExceptions', { query: { status: 'open', jobId } }).then((r) => r.items) : Promise.resolve([])), [jobId]);
   const [mode, setMode] = useState<null | 'assign' | 'reschedule' | { to: JobStatus }>(null);
 
-  const changed = () => {
+  // The API answers a change with the updated job: show it at once, then refresh the rest behind it.
+  const changed = (updated?: Job) => {
     setMode(null);
+    if (updated) job.set(() => updated);
     job.reload();
     messages.reload();
     exceptions.reload();
-    onChanged?.();
+    onChanged?.(updated);
   };
 
   return (
@@ -54,7 +56,7 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
                 </div>
                 {s ? (
                   <dl className="facts" style={{ marginTop: 12 }}>
-                    <dt>Customer</dt><dd>{s.customer.erased ? <span className="muted">Erased on request</span> : <>{s.customer.name}{s.customer.phone ? <span className="muted"> · {s.customer.phone}</span> : null}</>}</dd>
+                    <dt>Customer</dt><dd>{s.customer.erased ? <span className="muted">Erased on request</span> : <>{s.customer.name}{s.customer.phone ? <span className="muted"> · <a className="plain" href={`tel:${s.customer.phone}`}>{phoneText(s.customer.phone)}</a></span> : null}</>}</dd>
                     {s.vehicle && <><dt>Vehicle</dt><dd>{[s.vehicle.year, s.vehicle.make, s.vehicle.model, s.vehicle.trim].filter(Boolean).join(' ')}{s.vehicle.plate ? <span className="muted"> · {s.vehicle.plate}</span> : null}</dd></>}
                     {s.location && <><dt>Where</dt><dd>{s.location.address.line1}, {s.location.address.city}{s.location.siteNotes ? <div className="muted small">{s.location.siteNotes}</div> : null}</dd></>}
                   </dl>
@@ -137,12 +139,16 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
 function ExceptionRow({ exception, onDone }: { exception: JobException; onDone: () => void }) {
   const { can } = useConsole();
   const save = useSave('resolveException');
+  const [gone, setGone] = useState(false);
+  // Closing an exception almost never fails, so the row goes at once and comes back only if the API refuses.
   const close = async (outcome: 'resolved' | 'dismissed') => {
+    setGone(true);
     if (await save.run({ params: { exceptionId: exception.id }, body: { version: exception.version, outcome } })) {
       toast(outcome === 'resolved' ? 'Marked as dealt with.' : 'Dismissed.');
       onDone();
-    }
+    } else setGone(false);
   };
+  if (gone) return null;
   return (
     <div className="row" style={{ justifyContent: 'space-between', padding: '8px 0', flexWrap: 'wrap', gap: 8 }}>
       <span>
@@ -161,7 +167,7 @@ function ExceptionRow({ exception, onDone }: { exception: JobException; onDone: 
   );
 }
 
-function Assign({ job, onDone }: { job: Job; onDone: () => void }) {
+function Assign({ job, onDone }: { job: Job; onDone: (updated: Job) => void }) {
   const { client } = useConsole();
   const candidates = useLoad(() => client.call('getJobCandidates', { params: { jobId: job.id } }).then((r) => r.items), [job.id]);
   const save = useSave('assignJob');
@@ -178,9 +184,10 @@ function Assign({ job, onDone }: { job: Job; onDone: () => void }) {
                   <td className="muted small">{c.available ? 'Free' : why[c.reason ?? ''] ?? c.reason}</td>
                   <td style={{ textAlign: 'right' }}>
                     <button className="btn" disabled={!c.available || c.current || save.busy} onClick={async () => {
-                      if (await save.run({ params: { jobId: job.id }, body: { version: job.version, userId: c.userId } })) {
+                      const updated = await save.run({ params: { jobId: job.id }, body: { version: job.version, userId: c.userId } });
+                      if (updated) {
                         toast(`Assigned to ${c.name}.`);
-                        onDone();
+                        onDone(updated);
                       }
                     }}>Assign</button>
                   </td>
@@ -196,7 +203,7 @@ function Assign({ job, onDone }: { job: Job; onDone: () => void }) {
   );
 }
 
-function Reschedule({ job, onDone }: { job: Job; onDone: () => void }) {
+function Reschedule({ job, onDone }: { job: Job; onDone: (updated: Job) => void }) {
   const { org } = useConsole();
   const local = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: org.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(', ', 'T');
   const [start, setStart] = useState(local(job.window.start));
@@ -207,9 +214,10 @@ function Reschedule({ job, onDone }: { job: Job; onDone: () => void }) {
       e.preventDefault();
       const startIso = zonedToUtc(start, org.timeZone);
       const endIso = new Date(Date.parse(startIso) + Number(hours) * 3_600_000).toISOString();
-      if (await save.run({ params: { jobId: job.id }, body: { version: job.version, window: { start: startIso, end: endIso } } })) {
+      const updated = await save.run({ params: { jobId: job.id }, body: { version: job.version, window: { start: startIso, end: endIso } } });
+      if (updated) {
         toast('Rescheduled. The customer is told the new time.');
-        onDone();
+        onDone(updated);
       }
     }}>
       <div className="two">
@@ -222,7 +230,7 @@ function Reschedule({ job, onDone }: { job: Job; onDone: () => void }) {
   );
 }
 
-function Move({ job, to, onDone, onCancel }: { job: Job; to: JobStatus; onDone: () => void; onCancel: () => void }) {
+function Move({ job, to, onDone, onCancel }: { job: Job; to: JobStatus; onDone: (updated: Job) => void; onCancel: () => void }) {
   const needsReason = NEEDS_REASON.includes(to);
   const [reason, setReason] = useState(needsReason ? '' : 'none');
   const save = useSave('transitionJob');
@@ -230,9 +238,10 @@ function Move({ job, to, onDone, onCancel }: { job: Job; to: JobStatus; onDone: 
     <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => {
       e.preventDefault();
       const body = needsReason ? { to, version: job.version, reason: reason as never } : { to, version: job.version };
-      if (await save.run({ params: { jobId: job.id }, body })) {
+      const updated = await save.run({ params: { jobId: job.id }, body });
+      if (updated) {
         toast(`Marked ${statusLabel(to).toLowerCase()}.`);
-        onDone();
+        onDone(updated);
       }
     }}>
       <p><b>{verb(to)}</b>?{to === 'cancelled' ? ' The customer is told.' : ''}</p>

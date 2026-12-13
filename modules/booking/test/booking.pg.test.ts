@@ -15,6 +15,7 @@ import {
   createCustomer,
   eraseCustomer,
   getCustomer,
+  jobListLabels,
   listCustomers,
   removeLocation,
   removeVehicle,
@@ -206,6 +207,24 @@ describe('vehicles and locations', () => {
     expect([detail?.vehicles, detail?.locations]).toEqual([[], []]);
     expect((await owner.query('select count(*)::int n from booking.vehicles where id = $1', [v?.id])).rows[0]?.n).toBe(1);
     expect(await inOrg(ids.orgA, (tx) => updateVehicle(tx, c.id, v?.id ?? '', { version: 1, make: 'Hyundai' }))).toEqual({ ok: false, reason: 'not_found' });
+  });
+});
+
+describe('job list labels', () => {
+  it('gives each customer’s name and each place’s city, nothing once erased, and nothing to another organization', async () => {
+    const c = await make(ids.orgA, { name: 'Lena Label', phone: '+16175550999' });
+    const loc = await inOrg(ids.orgA, (tx) => addLocation(tx, c.id, { address, lat: 42.36, lng: -71.06 }));
+    if (!loc) throw new Error('location');
+    const refs = { customerIds: [c.id], locationIds: [loc.id] };
+    const before = await inOrg(ids.orgA, (tx) => jobListLabels(tx, refs));
+    expect([before.customers.get(c.id), before.cities.get(loc.id)]).toEqual(['Lena Label', 'Boston']);
+    // Labels only: never contact details or the street.
+    expect(JSON.stringify([...before.customers, ...before.cities])).not.toMatch(/6175550999|Oak Ridge/);
+    const other = await inOrg(ids.orgB, (tx) => jobListLabels(tx, refs));
+    expect([other.customers.size, other.cities.size]).toEqual([0, 0]);
+    await inOrg(ids.orgA, (tx) => eraseCustomer(tx, c.id));
+    const after = await inOrg(ids.orgA, (tx) => jobListLabels(tx, refs));
+    expect([after.customers.get(c.id), after.cities.has(loc.id)]).toEqual([null, false]);
   });
 });
 

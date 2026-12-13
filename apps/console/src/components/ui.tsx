@@ -26,7 +26,7 @@ export function problemText(e: unknown): string {
 }
 
 /** Loads data for a screen; reload() fetches again. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; loading: boolean; reload: () => void; set: (update: (data: T) => T) => void } {
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -40,7 +40,13 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T |
       live = false;
     };
   }, [...deps, tick]);
-  return { ...state, reload: useCallback(() => setTick((t) => t + 1), []) };
+  return {
+    ...state,
+    reload: useCallback(() => setTick((t) => t + 1), []),
+    // Shows a known result at once (an answer the API just gave, or a change that is about to be sent),
+    // while a reload brings the rest in behind it.
+    set: useCallback((update: (data: T) => T) => setState((s) => (s.data === null ? s : { ...s, data: update(s.data) })), []),
+  };
 }
 
 /**
@@ -173,6 +179,22 @@ export function windowText(w: { start: string; end: string }, timeZone: string):
   const day = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(new Date(w.start));
   const t = (iso: string) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(new Date(iso)).replace(':00', '');
   return `${day} · ${t(w.start)}–${t(w.end)}`;
+}
+/** "Today", "Tomorrow" or "Mon, Dec 14": the heading for a day's group of jobs. */
+export function dayHeading(iso: string, timeZone: string, now = new Date()): string {
+  const key = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(d);
+  const k = key(new Date(iso));
+  if (k === key(now)) return 'Today';
+  if (k === key(new Date(now.getTime() + 86_400_000))) return 'Tomorrow';
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(new Date(iso));
+}
+/** "8–10 AM" or "11 AM–1 PM": a window's hours without the day. */
+export function hoursText(w: { start: string; end: string }, timeZone: string): string {
+  const parts = (iso: string) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(new Date(iso)).replace(':00', '');
+  const [a, b] = [parts(w.start), parts(w.end)];
+  const [aT, aP] = a.split(' ');
+  const [bT, bP] = b.split(' ');
+  return aP === bP ? `${aT}–${bT} ${bP}` : `${a}–${b}`;
 }
 /** yyyy-mm-dd for "today" in the organization's time zone. */
 export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);

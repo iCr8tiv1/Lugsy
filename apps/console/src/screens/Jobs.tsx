@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { JobStatus } from '@lugsy/contracts';
 import { JOB_STATUSES } from '@lugsy/contracts/light';
 import { IconPlus } from '../components/icons';
-import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useItem, useLoad, windowText } from '../components/ui';
+import { dayHeading, hoursText, Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useItem, useLoad } from '../components/ui';
 import { JobPanel, zonedToUtc } from './JobPanel';
 import { NewJob } from './NewJob';
 
@@ -47,20 +47,30 @@ export function Jobs() {
       <Loading state={jobs}>
         {() => (
           <>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Jobs">
-              <table>
-                <thead><tr><th>When</th><th>Status</th><th>Work</th><th>Assigned</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+            <div className="table-wrap stack" tabIndex={0} role="region" aria-label="Jobs">
+              <table className="jobs-table">
+                <thead><tr><th>Time</th><th>Customer</th><th>Tires</th><th>Technician</th><th>Status</th><th className="r">Total</th></tr></thead>
                 <tbody>
-                  {jobs.data!.items.map((j) => (
-                    <tr key={j.id} className="click" onClick={() => setOpen(j.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(j.id)}>
-                      <td>{windowText(j.window, org.timeZone)}</td>
-                      <td><StatusBadge status={j.status} /></td>
-                      <td>{j.lines.find((l) => l.kind === 'tire')?.description ?? j.lines[0]?.description ?? '—'}</td>
-                      <td>{j.assignedUserId ? 'Yes' : <span className="muted">Not yet</span>}</td>
-                      <td style={{ textAlign: 'right' }}>{money(j.totalCents, j.currency)}</td>
-                    </tr>
-                  ))}
-                  {jobs.data!.items.length === 0 && <tr><td colSpan={5} className="empty">No jobs match.</td></tr>}
+                  {jobs.data!.items.map((j, i, all) => {
+                    const day = dayHeading(j.window.start, org.timeZone);
+                    const newDay = i === 0 || dayHeading(all[i - 1]!.window.start, org.timeZone) !== day;
+                    const count = newDay ? all.filter((x) => dayHeading(x.window.start, org.timeZone) === day).length : 0;
+                    const tire = j.lines.find((l) => l.kind === 'tire');
+                    return (
+                      <Fragment key={j.id}>
+                        {newDay && <tr className="day-row"><th colSpan={6} scope="colgroup">{day}<span>{count} {count === 1 ? 'job' : 'jobs'}</span></th></tr>}
+                        <tr className="click" onClick={() => setOpen(j.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(j.id)} aria-label={`${day}, ${hoursText(j.window, org.timeZone)}, ${j.customerName ?? 'Erased customer'}, ${statusLabel(j.status)}`}>
+                          <td className="c-time tnum">{hoursText(j.window, org.timeZone)}</td>
+                          <td className="c-who"><b>{j.customerName ?? <span className="muted">Erased customer</span>}</b>{j.city && <small>{j.city}</small>}</td>
+                          <td className="c-work">{tire ? `${tire.quantity} × ${tire.description}` : (j.lines[0]?.description ?? '—')}</td>
+                          <td className="c-tech">{j.assigneeName ?? <span className="unassigned">Unassigned</span>}</td>
+                          <td className="c-status"><StatusBadge status={j.status} /></td>
+                          <td className="c-total r tnum">{money(j.totalCents, j.currency)}</td>
+                        </tr>
+                      </Fragment>
+                    );
+                  })}
+                  {jobs.data!.items.length === 0 && <tr><td colSpan={6} className="empty">No jobs match. Try more days, another status, or book one with New job.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -71,7 +81,11 @@ export function Jobs() {
           </>
         )}
       </Loading>
-      {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={jobs.reload} />}
+      {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={(updated) => {
+        // The row behind the panel changes with it, before the list refreshes.
+        if (updated) jobs.set((page) => ({ ...page, items: page.items.map((x) => (x.id === updated.id ? { ...x, ...updated, assigneeName: updated.assignedUserId === x.assignedUserId ? x.assigneeName : null } : x)) }));
+        jobs.reload();
+      }} />}
       {booking && <NewJob onClose={() => setItem(null)} onBooked={(jobId) => { jobs.reload(); setOpen(jobId); }} />}
     </div>
   );
