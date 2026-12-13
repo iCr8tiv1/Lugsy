@@ -80,6 +80,25 @@ describe('the console demo', () => {
     await expect(call('updateTireOffer', { params: { offerId: offers.items[0]!.id }, body: { version: offers.items[0]!.version, active: true } })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('books a phone job in the API’s shapes: customer, vehicle, address, quote, job', async () => {
+    const c = (await call('createCustomer', { body: { name: 'Pat Caller', phone: '+18135550199', marketingOk: false, textsOk: true, allowDuplicate: false } })) as { id: string };
+    const v = (await call('addVehicle', { params: { customerId: c.id }, body: { make: 'Ford', model: 'Escape', frontTireSize: '225/65R17' } })) as { id: string };
+    await expect(call('addLocation', { params: { customerId: c.id }, body: { address: { line1: '1 Elm St', city: 'Orlando', region: 'FL', postalCode: '32801', country: 'US' } } })).rejects.toMatchObject({ code: 'address.not_found' });
+    const l = (await call('addLocation', { params: { customerId: c.id }, body: { address: { line1: '1 Elm St', city: 'Tampa', region: 'FL', postalCode: '33611', country: 'US' } } })) as { id: string };
+    const detail = (await call('getCustomer', { params: { customerId: c.id } })) as unknown as { vehicles: unknown[]; locations: Array<{ id: string }> };
+    expect([detail.vehicles.length, detail.locations.map((x) => x.id)]).toEqual([1, [l.id]]);
+    const q = (await call('createQuote', { body: { customerId: c.id, vehicleId: v.id, tire: { description: 'Michelin Defender2 225/65R17', unitPriceCents: 18900 }, tireCount: 4 } })) as { id: string; version: number; totalCents: number };
+    expect(q.totalCents).toBeGreaterThan(18900 * 4);
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    const end = new Date(Date.now() + 86_400_000 + 7_200_000).toISOString();
+    await expect(call('createJob', { body: { quoteId: q.id, locationId: l.id, window: { start, end } } })).rejects.toMatchObject({ code: 'quote.not_accepted' });
+    const accepted = (await call('acceptQuote', { params: { quoteId: q.id }, body: { version: q.version } })) as { status: string };
+    expect(accepted.status).toBe('accepted');
+    const job = (await call('createJob', { body: { quoteId: q.id, locationId: l.id, window: { start, end } } })) as { id: string; status: string };
+    expect(job.status).toBe('booked');
+    await call('getJob', { params: { jobId: job.id } });
+  });
+
   it('keeps the API’s rules on writes: versions are checked', async () => {
     const jobs = (await call('listJobs')) as { items: Array<{ id: string; version: number; status: string }> };
     const job = jobs.items.find((j) => j.status === 'assigned') ?? jobs.items[0]!;

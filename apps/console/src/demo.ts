@@ -141,6 +141,9 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
     }),
   });
 
+  const addedLocations = new Map<string, Array<{ id: string; customerId: string; label: string | null; address: { line1: string; line2?: string; city: string; region: string; postalCode: string; country: string }; lat: number; lng: number; h3r9: string; siteNotes: string | null; version: number; createdAt: string }>>();
+  const quotes = new Map<string, { id: string; customerId: string; vehicleId: string | null; status: 'open' | 'accepted'; currency: 'USD'; lines: Array<{ kind: 'tire' | 'service' | 'fee' | 'tax'; code: string; description: string; quantity: number; unitCents: number; totalCents: number; tireProductId: string | null }>; subtotalCents: number; taxCents: number; totalCents: number; expiresAt: string; pricedWith: { ruleSetId: string; ruleSetNumber: number; engineVersion: string }; version: number; createdAt: string }>();
+
   const handlers: Record<string, (i: { params?: Record<string, string>; query?: Record<string, unknown>; body?: Record<string, unknown> }) => unknown> = {
     getMe: () => ({ user: { id: ME, email: 'sam@baytire.example', displayName: 'Sam Ortiz' }, organizations: [{ id: ORG, name: 'Bay Tire Co (demo)', kind: 'fleet_operator', roles: ['owner'], planKey: 'fleet', timeZone: o.timeZone, currency: 'USD', flags: ['console', 'booking_site', 'intel_suggestions'] }] }),
     listRoles: () => ({ items: [
@@ -174,11 +177,15 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
     getJobSite: ({ params }) => {
       const j = job(params!.jobId!);
       const c = j.customer;
-      const v = c.vehicles[0]!;
+      // The vehicle and address actually booked: one added on a phone booking, or the customer's own.
+      const v = c.vehicles.find((x) => x.id === j.vehicleId) ?? c.vehicles[0]!;
+      const added = addedLocations.get(c.id)?.find((l) => l.id === j.locationId);
       return {
         customer: { id: c.id, name: c.name, phone: c.phone, erased: false },
-        vehicle: { id: v.id, year: v.year, make: v.make, model: v.model, trim: null, plate: `BAY ${String(1000 + jobs.indexOf(j) * 13).slice(-4)}`, frontTireSize: v.size, rearTireSize: v.size },
-        location: { id: j.locationId, label: null, address: { line1: c.street, city: c.city, region: 'FL', postalCode: '33611', country: 'US' }, lat: c.point.lat, lng: c.point.lng, siteNotes: null },
+        vehicle: { id: v.id, year: v.year || null, make: v.make || null, model: v.model || null, trim: null, plate: added ? null : `BAY ${String(1000 + jobs.indexOf(j) * 13).slice(-4)}`, frontTireSize: v.size || null, rearTireSize: v.size || null },
+        location: added
+          ? { id: added.id, label: added.label, address: added.address, lat: added.lat, lng: added.lng, siteNotes: added.siteNotes }
+          : { id: j.locationId, label: null, address: { line1: c.street, city: c.city, region: 'FL', postalCode: '33611', country: 'US' }, lat: c.point.lat, lng: c.point.lng, siteNotes: null },
       };
     },
     listJobMessages: ({ params }) => ({ items: messages.get(params!.jobId!) ?? [] }),
@@ -225,7 +232,10 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
       return {
         ...plain(c),
         vehicles: vehicles.map((v) => ({ id: v.id, customerId: c.id, year: v.year, make: v.make, model: v.model, trim: null, vin: null, plate: null, plateRegion: null, frontTireSize: v.size, rearTireSize: v.size, version: 1, createdAt: c.createdAt })),
-        locations: [{ id: uid(500 + customers.indexOf(c)), customerId: c.id, label: 'Home', address: { line1: street, city, region: 'FL', postalCode: '33611', country: 'US' }, lat: point.lat, lng: point.lng, h3r9: '8944c1a8c03ffff', siteNotes: null, version: 1, createdAt: c.createdAt }],
+        locations: [
+          ...(street === '—' ? [] : [{ id: uid(500 + customers.indexOf(c)), customerId: c.id, label: 'Home', address: { line1: street, city, region: 'FL', postalCode: '33611', country: 'US' }, lat: point.lat, lng: point.lng, h3r9: '8944c1a8c03ffff', siteNotes: null, version: 1, createdAt: c.createdAt }]),
+          ...(addedLocations.get(c.id) ?? []),
+        ],
       };
     },
     createCustomer: ({ body }) => {
@@ -237,6 +247,68 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
       const c = { id: next(), name: b.name, email: b.email?.toLowerCase() ?? null, phone: b.phone ?? null, marketingOk: b.marketingOk, textsOk: !!b.textsOk && !!b.phone, version: 1, createdAt: now, updatedAt: now, erasedAt: null, vehicles: [], city: 'Tampa', point: { lat: 27.95, lng: -82.46 }, street: '—' };
       customers.unshift(c);
       return plain(c);
+    },
+    addVehicle: ({ params, body }) => {
+      const c = customers.find((x) => x.id === params!.customerId);
+      if (!c) throw fail(404, 'customer.not_found', 'Customer not found');
+      const b = body as { year?: number; make?: string; model?: string; frontTireSize?: string };
+      const v = { id: next(), year: b.year ?? 0, make: b.make ?? '', model: b.model ?? '', size: b.frontTireSize ?? '' };
+      c.vehicles.push(v);
+      return { id: v.id, customerId: c.id, year: b.year ?? null, make: b.make ?? null, model: b.model ?? null, trim: null, vin: null, plate: null, plateRegion: null, frontTireSize: b.frontTireSize ?? null, rearTireSize: null, version: 1, createdAt: new Date().toISOString() };
+    },
+    addLocation: ({ params, body }) => {
+      const c = customers.find((x) => x.id === params!.customerId);
+      if (!c) throw fail(404, 'customer.not_found', 'Customer not found');
+      const b = body as { label?: string; address: { line1: string; line2?: string; city: string; region: string; postalCode: string; country: string }; lat?: number; lng?: number; siteNotes?: string };
+      // Like the API with address lookup on: a point is found for a Tampa Bay ZIP, anything else is not found.
+      if (b.lat === undefined && !/^33[56]\d\d$/.test(b.address.postalCode)) throw fail(422, 'address.not_found', 'We could not find that address');
+      const loc = { id: next(), customerId: c.id, label: b.label ?? null, address: b.address, lat: b.lat ?? 27.95, lng: b.lng ?? -82.46, h3r9: '8944c1a8c03ffff', siteNotes: b.siteNotes ?? null, version: 1, createdAt: new Date().toISOString() };
+      addedLocations.set(c.id, [...(addedLocations.get(c.id) ?? []), loc]);
+      return loc;
+    },
+    createQuote: ({ body }) => {
+      const b = body as { customerId: string; vehicleId?: string; tire: { description: string; unitPriceCents: number; productId?: string }; tireCount: number };
+      const rules = versions.find((v) => v.status === 'published')?.rules;
+      if (!rules) throw fail(409, 'pricing.no_published_price_list', 'Publish a price list first');
+      const n = b.tireCount;
+      const quoteLines = [
+        { kind: 'tire' as const, code: 'tire', description: b.tire.description, quantity: n, unitCents: b.tire.unitPriceCents, totalCents: b.tire.unitPriceCents * n, tireProductId: b.tire.productId ?? null },
+        { kind: 'service' as const, code: 'install', description: 'Mount and balance', quantity: n, unitCents: rules.installCentsPerTire, totalCents: rules.installCentsPerTire * n, tireProductId: null },
+        { kind: 'service' as const, code: 'valve', description: 'New valve stems', quantity: n, unitCents: rules.valveCentsPerTire, totalCents: rules.valveCentsPerTire * n, tireProductId: null },
+        { kind: 'fee' as const, code: 'disposal', description: 'Old tire disposal', quantity: n, unitCents: rules.disposalCentsPerTire, totalCents: rules.disposalCentsPerTire * n, tireProductId: null },
+        { kind: 'fee' as const, code: 'mobile', description: 'Mobile service', quantity: 1, unitCents: rules.mobileFeeCents, totalCents: rules.mobileFeeCents, tireProductId: null },
+      ];
+      const subtotal = quoteLines.reduce((t, l) => t + l.totalCents, 0);
+      const tax = Math.round(((b.tire.unitPriceCents + rules.valveCentsPerTire) * n * rules.taxBasisPoints) / 10_000);
+      const published = versions.find((v) => v.status === 'published')!;
+      const q = {
+        id: next(), customerId: b.customerId, vehicleId: b.vehicleId ?? null, status: 'open' as const, currency: 'USD' as const,
+        lines: [...quoteLines, { kind: 'tax' as const, code: 'tax', description: 'Sales tax', quantity: 1, unitCents: tax, totalCents: tax, tireProductId: null }],
+        subtotalCents: subtotal, taxCents: tax, totalCents: subtotal + tax, expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
+        pricedWith: { ruleSetId: published.id, ruleSetNumber: published.number, engineVersion: 'quote-engine@demo' }, version: 1, createdAt: new Date().toISOString(),
+      };
+      quotes.set(q.id, q);
+      return q;
+    },
+    acceptQuote: ({ params, body }) => {
+      const q = quotes.get(params!.quoteId!);
+      if (!q) throw fail(404, 'quote.not_found', 'Quote not found');
+      checkVersion(q.version, Number(body!.version), 'quote');
+      Object.assign(q, { status: 'accepted', version: q.version + 1 });
+      return q;
+    },
+    createJob: ({ body }) => {
+      const b = body as { quoteId: string; locationId: string; window: { start: string; end: string } };
+      const q = quotes.get(b.quoteId);
+      if (!q) throw fail(404, 'quote.not_found', 'Quote not found');
+      if (q.status !== 'accepted') throw fail(409, 'quote.not_accepted', 'Accept the quote first');
+      if (jobs.some((j) => j.quoteId === q.id)) throw fail(409, 'job.quote_already_booked', 'That quote is already booked');
+      if (Date.parse(b.window.end) <= Date.now()) throw fail(422, 'job.window_in_past', 'That window has already passed');
+      const c = customers.find((x) => x.id === q.customerId)!;
+      const now = new Date().toISOString();
+      const j = { id: next(), status: 'booked' as Job['status'], customerId: c.id, vehicleId: q.vehicleId, locationId: b.locationId, quoteId: q.id, window: b.window, assignedUserId: null, currency: 'USD' as const, totalCents: q.totalCents, lines: q.lines.filter((l) => l.kind !== 'tax').concat(q.lines.filter((l) => l.kind === 'tax')), nextStatuses: [], version: 1, createdAt: now, updatedAt: now, customer: c, van: null, exceptions: [] as string[] };
+      jobs.push(j as never);
+      return out(j as never);
     },
     updateCustomer: ({ params, body }) => {
       const c = customers.find((x) => x.id === params!.customerId);

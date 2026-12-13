@@ -243,7 +243,8 @@ export async function addVehicle(tx: Tx, customerId: string, input: z.output<typ
   return vehicle;
 }
 
-export async function addLocation(tx: Tx, customerId: string, input: z.output<typeof AddLocationRequest>): Promise<Location | null> {
+/** The map point is required here: the API looks an address up before calling when none was sent. */
+export async function addLocation(tx: Tx, customerId: string, input: z.output<typeof AddLocationRequest> & { lat: number; lng: number }): Promise<Location | null> {
   if (!(await customerIsActive(tx, customerId))) return null;
   const { h3r9, h3r7 } = cellsFor(input.lat, input.lng);
   const { rows } = await tx.query<LocationRow>(

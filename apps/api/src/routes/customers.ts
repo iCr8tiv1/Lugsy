@@ -13,7 +13,9 @@ import {
   updateVehicle,
   type ChildUpdateResult,
 } from '@lugsy/booking';
+import type { ApiDeps } from '../deps';
 import { ApiError } from '../errors';
+import { pointFor } from '../maps';
 import type { createRouter } from '../router';
 
 const customerNotFound = () => new ApiError(404, 'customer.not_found', 'Customer not found');
@@ -35,7 +37,7 @@ function unwrap<T>(what: 'vehicle' | 'location', r: ChildUpdateResult<T>): T {
 }
 
 /** Customers, vehicles and service locations. Access checks already ran in the router. */
-export function customerRoutes(route: ReturnType<typeof createRouter>): void {
+export function customerRoutes(route: ReturnType<typeof createRouter>, deps: Pick<ApiDeps, 'geocoder'>): void {
   route(endpoints.createCustomer, async ({ body }, ctx) => {
     const r = await createCustomer(ctx.org().tx, body);
     if (r.ok) return r.customer;
@@ -76,7 +78,9 @@ export function customerRoutes(route: ReturnType<typeof createRouter>): void {
   });
 
   route(endpoints.addLocation, async ({ params, body }, ctx) => {
-    const location = await addLocation(ctx.org().tx, params.customerId, body);
+    // No point given: look the address up, so the office can add an address by typing it (ADR 0030).
+    const point = body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : await pointFor(deps.geocoder, body.address);
+    const location = await addLocation(ctx.org().tx, params.customerId, { ...body, ...point });
     if (!location) throw customerNotFound();
     return location;
   });

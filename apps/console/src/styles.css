@@ -118,3 +118,12 @@ dl.facts dd { margin: 0; }
 .seg button.on { background: var(--ink); color: #fff; }
 .bad-text { color: var(--bad); }
 .banner.warn { background: var(--warn-soft); }
+
+/* Phone booking: numbered steps and pick lists */
+.step h3 { display: flex; align-items: center; gap: 8px; }
+.step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--line); font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.step-n.done { background: #e3f3ea; color: var(--ok); }
+.picks { display: grid; gap: 6px; margin-top: 8px; }
+.pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; cursor: pointer; color: inherit; }
+.pick:hover { border-color: #b9c7da; }
+.pick.on { border-color: var(--blue); box-shadow: 0 0 0 2px #dbe7fb; }

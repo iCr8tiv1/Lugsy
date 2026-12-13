@@ -577,6 +577,16 @@ describe('online booking', () => {
     const saved = CustomerDetail.parse(await (await send('GET', `/v1/customers/${customerId}`, 'owner', org)).json()).locations[0];
     expect([saved?.lat, saved?.lng]).toEqual([found.lat, found.lng]);
 
+    // The office adds an address by typing it: the API looks it up. Without lookup, or for an address
+    // it cannot place, it refuses rather than storing a made-up point.
+    const asOwner = (method: string, path: string, body: unknown, key: string, target = maps.app) => target.request(path, { method, headers: headers('owner', org, { 'idempotency-key': key }), body: JSON.stringify(body) });
+    const typed = await asOwner('POST', `/v1/customers/${customerId}/locations`, { label: 'Work', address }, 'loc-typed-1');
+    const typedBody = Location.parse(await typed.json());
+    expect([typedBody.lat, typedBody.lng]).toEqual([found.lat, found.lng]);
+    expect(await codeOf(await asOwner('POST', `/v1/customers/${customerId}/locations`, { address }, 'loc-typed-2', app))).toBe('maps.unavailable');
+    expect(await codeOf(await asOwner('POST', `/v1/customers/${customerId}/locations`, { address: { ...address, line1: ' ' } }, 'loc-typed-3'))).toBe('request.invalid');
+    expect((await asOwner('POST', `/v1/customers/${customerId}/locations`, { address, lat: 42.36 }, 'loc-typed-4')).status).toBe(422); // a point needs both halves
+
     // Address lookups are limited per visitor: 4 a minute here, two used above. (A booking's own lookup is
     // covered by the booking limit instead.)
     for (let n = 0; n < 2; n += 1) expect((await pubMaps('GET', `${base}/geocode?${new URLSearchParams(street)}`)).status).toBe(200);

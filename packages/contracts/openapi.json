@@ -733,9 +733,7 @@
                   }
                 },
                 "required": [
-                  "address",
-                  "lat",
-                  "lng"
+                  "address"
                 ]
               }
             }
