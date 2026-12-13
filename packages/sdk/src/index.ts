@@ -1,12 +1,6 @@
-import {
-  endpoints,
-  ORG_HEADER,
-  ProblemDetails,
-  type EndpointInput,
-  type EndpointOutput,
-  type Endpoints,
-  type OperationId,
-} from '@lugsy/contracts';
+import type { EndpointInput, EndpointOutput, Endpoints, OperationId, ProblemDetails } from '@lugsy/contracts';
+// The schema-free route table: browsers using the SDK never download the Zod schemas (ADR 0032).
+import { asProblem, ORG_HEADER, routes } from '@lugsy/contracts/light';
 
 /** Thrown for any non-2xx response. Carries the API's problem details. */
 export class LugsyApiError extends Error {
@@ -40,7 +34,7 @@ export function createClient(options: ClientOptions): LugsyClient {
   const doFetch = options.fetch ?? ((req: Request) => fetch(req));
 
   async function call<K extends OperationId>(operation: K, input: EndpointInput<Endpoints[K]>): Promise<EndpointOutput<Endpoints[K]>> {
-    const e = endpoints[operation];
+    const e = routes[operation];
     const i = input as { params?: Record<string, unknown>; query?: Record<string, unknown>; body?: unknown; idempotencyKey?: string };
     const url = new URL(fillPath(e.path, i.params), options.baseUrl);
     for (const [k, v] of Object.entries(i.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
@@ -59,8 +53,7 @@ export function createClient(options: ClientOptions): LugsyClient {
     const res = await doFetch(new Request(url, { method: e.method, headers, ...(body === undefined ? {} : { body }) }));
     const payload: unknown = await res.json().catch(() => null);
     if (!res.ok) {
-      const p = ProblemDetails.safeParse(payload);
-      throw new LugsyApiError(res.status, p.success ? p.data : null);
+      throw new LugsyApiError(res.status, asProblem(payload) as ProblemDetails | null);
     }
     return payload as EndpointOutput<Endpoints[K]>;
   }

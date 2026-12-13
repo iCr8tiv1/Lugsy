@@ -41,7 +41,7 @@ export function Job({ jobId, back, openJob }: { jobId: string; back: () => void;
   if (!day || (!stop && !other)) {
     return (
       <div className="app">
-        <div className="job-head"><button className="icon-btn light" onClick={back} aria-label="Back to route"><Back /></button></div>
+        <header className="job-head"><button className="icon-btn light" onClick={back} aria-label="Back to route"><Back /></button></header>
         <div className="empty"><p>This job is not on today's route anymore.</p><button className="btn ghost small" onClick={back}>Back to route</button></div>
       </div>
     );
@@ -95,7 +95,7 @@ export function Job({ jobId, back, openJob }: { jobId: string; back: () => void;
 
   return (
     <div className="app">
-      <div className="job-head">
+      <header className="job-head">
         <div className="head-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <button className="icon-btn light" onClick={back} aria-label="Back to route"><Back /></button>
           <span className="muted small">{stop ? `Stop ${stop.sequence} of ${day.stops.length}` : 'Added job'}{slot ? ` · ${timeWindow(slot, tz)}` : ''}</span>
@@ -108,7 +108,7 @@ export function Job({ jobId, back, openJob }: { jobId: string; back: () => void;
             return <span key={p.key} className={r < rank ? 'past' : r === rank ? 'now' : ''} aria-current={r === rank ? 'step' : undefined}>{r < rank && <Check width={12} height={12} style={{ verticalAlign: '-2px', marginRight: 2 }} />}{p.label}</span>;
           })}
         </div>
-      </div>
+      </header>
       <SyncBar />
       <main className="content">
         {['installed', 'paid', 'closed'].includes(status) && <PaymentCard jobId={jobId} status={status} />}

@@ -7,8 +7,8 @@ const cents = z.number().int().min(0);
 // Job checklist -----------------------------------------------------------
 
 /** Kinds of photo a checklist step can ask for (job media kinds other than the signature). */
-export const CHECKLIST_PHOTO_KINDS = ['before', 'after', 'torque', 'damage', 'tire_label', 'other'] as const;
-export const MEASURE_UNITS = ['ft_lb', 'nm', 'psi', 'kpa', 'mm', 'in32'] as const;
+import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, STANDARD_CHECKLIST as STANDARD_STEPS } from '../light';
+export { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS };
 
 const stepBase = {
   /** Stable key the app and the API use for the step, e.g. torque_lugs. */
@@ -43,19 +43,8 @@ export const Checklist = z
   });
 export type Checklist = z.infer<typeof Checklist>;
 
-/** What a new price list gets unless it says otherwise. Organizations change it in Service Studio. */
-export const STANDARD_CHECKLIST: Checklist = {
-  steps: [
-    { key: 'photo_before', label: 'Photo of the wheels before work', kind: 'photo', photoKind: 'before', required: true },
-    { key: 'inspect_wheels', label: 'Wheels and lug nuts inspected, no damage found or damage photographed', kind: 'confirm', required: true },
-    { key: 'photo_tire_label', label: 'Photo of the new tire sidewall label', kind: 'photo', photoKind: 'tire_label', required: false },
-    { key: 'torque_lugs', label: 'Lug nuts torqued to spec', kind: 'measure', unit: 'ft_lb', min: 50, max: 200, required: true },
-    { key: 'pressure_set', label: 'Tire pressure set', kind: 'measure', unit: 'psi', min: 20, max: 80, required: true },
-    { key: 'tpms_reset', label: 'TPMS relearned or reset', kind: 'confirm', required: false },
-    { key: 'photo_after', label: 'Photo of the finished wheels', kind: 'photo', photoKind: 'after', required: true },
-    { key: 'customer_signature', label: 'Customer signature', kind: 'signature', required: true },
-  ],
-};
+/** What a new price list gets unless it says otherwise (defined schema-free for browsers, ADR 0032). */
+export const STANDARD_CHECKLIST: Checklist = { steps: STANDARD_STEPS.steps.map((s) => ({ ...s })) };
 
 /** A pricing rule set as Service Studio edits it. Published versions are frozen in catalog.rule_versions. */
 export const RuleSet = z.object({

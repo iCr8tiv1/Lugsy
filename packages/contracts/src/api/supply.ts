@@ -99,7 +99,11 @@ export type SupplierOrder = z.infer<typeof SupplierOrder>;
 export const ListSupplierOrdersQuery = z.object({
   status: SupplierOrderStatus.optional(),
   late: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  /** From the previous page's nextCursor. */
+  cursor: z.string().max(200).optional(),
 });
+export const SupplierOrderPage = z.object({ items: z.array(SupplierOrder), nextCursor: z.string().nullable() });
 
 export const ConfirmSupplierOrderRequest = z.object({
   version,
@@ -165,7 +169,13 @@ export const JobException = z.object({
 });
 export type JobException = z.infer<typeof JobException>;
 
-export const ListExceptionsQuery = z.object({ status: z.enum(['open', 'resolved', 'dismissed']).default('open'), jobId: id.optional() });
+export const ListExceptionsQuery = z.object({
+  status: z.enum(['open', 'resolved', 'dismissed']).default('open'),
+  jobId: id.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  /** From the previous page's nextCursor. */
+  cursor: z.string().max(200).optional(),
+});
 
 export const ResolveExceptionRequest = z.object({ version, outcome: z.enum(['resolved', 'dismissed']).default('resolved') });
 
@@ -235,7 +245,7 @@ export const listSupplierOrders = defineEndpoint({
   feature: null,
   sideEffects: false,
   request: { query: ListSupplierOrdersQuery },
-  response: { status: 200, body: z.object({ items: z.array(SupplierOrder) }) },
+  response: { status: 200, body: SupplierOrderPage },
 });
 
 export const getSupplierOrder = defineEndpoint({
@@ -326,7 +336,7 @@ export const listExceptions = defineEndpoint({
   feature: null,
   sideEffects: false,
   request: { query: ListExceptionsQuery },
-  response: { status: 200, body: z.object({ items: z.array(JobException) }) },
+  response: { status: 200, body: z.object({ items: z.array(JobException), nextCursor: z.string().nullable() }) },
 });
 
 export const resolveException = defineEndpoint({

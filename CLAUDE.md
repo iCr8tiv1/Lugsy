@@ -59,8 +59,11 @@ person, never in code.
 
 ## Writing an endpoint
 
-Define it in `packages/contracts` (permission, plan feature, side effects, schemas), then register it in
-`apps/api` with `route(endpoint, handler)`. The router has already checked sign-in, organization, permission,
+Define it in `packages/contracts` (permission, plan feature, side effects, schemas), run
+`pnpm contracts:generate`, then register it in `apps/api` with `route(endpoint, handler)`. Browser code
+imports values only from `@lugsy/contracts/light` (types from `@lugsy/contracts` are fine), so phones
+never download the schemas (ADR 0032). A list that grows over time pages with a keyset cursor
+(`encodeCursor`/`decodeCursor` from `@lugsy/core`). The router has already checked sign-in, organization, permission,
 plan feature, rate limits and idempotency before the handler runs. Org handlers use `ctx.org()` for the
 principal and the request's transaction; throw `ApiError` for expected failures. Tests use
 `@lugsy/core/testing` (in-memory tenancy that passes the same contract suite as Postgres).

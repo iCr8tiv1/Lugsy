@@ -1,4 +1,4 @@
-import { startTelemetry } from '@lugsy/observability';
+import { log, startTelemetry } from '@lugsy/observability';
 
 /*
  * Imported first by the entry point, so traces and metrics are wired before any code creates a tracer
@@ -10,4 +10,4 @@ export const telemetry = startTelemetry({
   environment: process.env.NODE_ENV ?? 'development',
   env: process.env,
 });
-if (telemetry.enabled) console.warn('[telemetry] sending traces and metrics to the configured collector');
+if (telemetry.enabled) log.info('[telemetry] sending traces and metrics to the configured collector');

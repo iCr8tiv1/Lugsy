@@ -7,6 +7,7 @@ export { entitled, planFromRow, type Plan, type Feature } from './domain/entitle
 export { ORGANIZATION_KINDS, type OrganizationKind } from './domain/organization';
 export { authorize, type Principal, type AccessDenial } from './domain/principal';
 export { STANDARD_PLANS, STANDARD_ROLES } from './domain/standard-access';
+export { decodeCursor, encodeCursor } from './domain/cursor';
 export { requestContextSql, isUuid, type RequestContext } from './app/request-context';
 export type {
   Tenancy,

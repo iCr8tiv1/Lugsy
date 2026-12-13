@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIRE_SIZE_PATTERN } from '../light';
 import { defineEndpoint } from './endpoint';
 
 const id = z.uuid();
@@ -10,9 +11,7 @@ export const Phone = z.string().regex(/^\+[1-9]\d{6,14}$/, 'Use E.164 format, e.
 export const Email = z.email().max(254);
 
 /** P215/60R16, 225/65R17, LT265/70R17, 245/40ZR18, or flotation sizes like 33x12.50R15. */
-export const TireSize = z
-  .string()
-  .regex(/^((P|LT)?\d{3}\/\d{2}Z?R\d{2}|\d{2}x\d{1,2}\.\d{2}R\d{2}(LT)?)$/, 'Use a tire size such as 225/65R17');
+export const TireSize = z.string().regex(TIRE_SIZE_PATTERN, 'Use a tire size such as 225/65R17');
 
 export const Vin = z
   .string()

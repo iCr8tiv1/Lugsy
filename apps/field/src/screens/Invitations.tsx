@@ -50,7 +50,7 @@ export function Invitations({ client, email, onJoined, onSignOut }: { client: Lu
 
   return (
     <div className="app">
-      <div className="signin">
+      <main className="signin">
         <div className="brand"><Mark /><span className="wordmark">LUGSY</span></div>
         <h1 className="h" style={{ fontSize: 26, marginTop: 24 }}>Join your company</h1>
         {state.kind === 'loading' && <p className="muted"><span className="spinner" /> Looking for your invitations…</p>}
@@ -85,7 +85,7 @@ export function Invitations({ client, email, onJoined, onSignOut }: { client: Lu
           ))}
         {error && <div className="error" role="alert">{error}</div>}
         <button className="btn ghost" style={{ marginTop: 'auto' }} onClick={onSignOut}>Sign out</button>
-      </div>
+      </main>
     </div>
   );
 }

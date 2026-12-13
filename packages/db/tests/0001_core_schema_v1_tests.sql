@@ -175,20 +175,54 @@ commit;
 
 -- 9c. Hardening: policies use the init-plan form, functions pin search_path, tenant FKs are indexed
 select pg_temp.expect_count($q$select count(*) from pg_policies
-  where schemaname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+  where schemaname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','messages','intel')
     and (coalesce(qual,'') || coalesce(with_check,'')) ~ 'core\.current_org_id\(\)'
     and (coalesce(qual,'') || coalesce(with_check,'')) !~* 'select core\.current_org_id\(\)'$q$,
   0, 'every policy evaluates the org once per query');
 select pg_temp.expect_count($q$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+  where n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','messages','intel')
     and p.prokind = 'f' and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')$q$,
   0, 'every LUGSY function pins its search_path');
 select pg_temp.expect_count($q$select count(*) from pg_constraint c join pg_namespace n on n.oid = c.connamespace
-  where c.contype = 'f' and n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','intel')
+  where c.contype = 'f' and n.nspname in ('core','catalog','booking','quote','jobs','dispatch','supply','money','messages','intel')
     and (select a.attname from pg_attribute a where a.attrelid = c.conrelid and a.attnum = c.conkey[1]) = 'org_id'
     and not exists (select 1 from pg_index i where i.indrelid = c.conrelid
                     and (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] = c.conkey)$q$,
   0, 'every tenant foreign key has a covering index');
+-- Global data has no row-level security, so the app must not be able to change it (ADR 0032).
+select pg_temp.expect_count($q$select count(*) from information_schema.role_table_grants g
+  join pg_class c on c.oid = (quote_ident(g.table_schema) || '.' || quote_ident(g.table_name))::regclass
+  where g.grantee = 'lugsy_app' and g.privilege_type in ('INSERT','UPDATE','DELETE','TRUNCATE')
+    and g.table_schema in ('core','catalog','booking','quote','jobs','dispatch','supply','money','messages','intel')
+    and c.relkind in ('r','p') and not c.relrowsecurity$q$,
+  0, 'the app cannot change any table without row-level security');
+begin;
+set local role lugsy_app;
+select pg_temp.expect_error($q$insert into jobs.transitions (from_status, to_status, permission) values ('booked','paid','jobs.book')$q$,
+  'the app cannot add a job transition');
+commit;
+
+-- 9d. On-hand stock is a running balance that always equals the sum of the moves (ADR 0032)
+begin;
+set local app.org_id = '0000000a-0000-7000-8000-000000000000';
+set local role lugsy_app;
+insert into supply.stock_locations (id, org_id, name, kind) values
+  ('000000b1-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','Supplier','supplier'),
+  ('000000b2-0000-7000-8000-000000000000','0000000a-0000-7000-8000-000000000000','Hub','hub');
+insert into supply.stock_moves (org_id, tire_product_id, quantity, from_location_id, to_location_id, reason) values
+  ('0000000a-0000-7000-8000-000000000000', null, 4, '000000b1-0000-7000-8000-000000000000','000000b2-0000-7000-8000-000000000000','receive'),
+  ('0000000a-0000-7000-8000-000000000000', null, 1, '000000b2-0000-7000-8000-000000000000','000000b1-0000-7000-8000-000000000000','return'),
+  ('0000000a-0000-7000-8000-000000000000', null, 2, '000000b2-0000-7000-8000-000000000000','000000b2-0000-7000-8000-000000000000','adjust');
+select pg_temp.expect_count($q$select quantity from supply.on_hand where location_id = '000000b2-0000-7000-8000-000000000000'$q$, 3, 'on-hand is the running balance of the moves');
+select pg_temp.expect_count($q$select count(*) from (
+    select org_id, location_id, tire_product_id, sum(q) s from (
+      select org_id, to_location_id location_id, tire_product_id, quantity q from supply.stock_moves
+      union all select org_id, from_location_id, tire_product_id, -quantity from supply.stock_moves) m group by 1,2,3) t
+  full join supply.stock_balances b on b.org_id = t.org_id and b.location_id = t.location_id and b.tire_product_id is not distinct from t.tire_product_id
+  where b.quantity is distinct from t.s::int$q$, 0, 'balances equal the sum of every move');
+select pg_temp.expect_error($q$insert into supply.stock_balances (org_id, location_id, quantity) values ('0000000a-0000-7000-8000-000000000000','000000b2-0000-7000-8000-000000000000', 99)$q$,
+  'the app cannot write a balance directly');
+commit;
 
 -- 9. UUIDv7 ids sort by creation time --------------------------------------
 do $$

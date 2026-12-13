@@ -83,4 +83,4 @@ export const scopeOf = (permission: EndpointPermission): EndpointScope =>
   permission === 'public' ? 'public' : permission === 'authenticated' ? 'user' : 'org';
 
 /** Header that selects the organization for org-scoped calls. */
-export const ORG_HEADER = 'Lugsy-Org-Id';
+export { ORG_HEADER } from './light';

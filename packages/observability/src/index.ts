@@ -81,3 +81,15 @@ export function startTelemetry(o: { service: string; release?: string | undefine
     },
   };
 }
+
+/**
+ * Informational lines (startup, configuration) as one JSON object per line on standard output, which
+ * Railway reads as level "info". console.warn and console.error write to standard error, which it
+ * marks as errors: using them for "storage reachable" made every deploy look like a failure and would
+ * bury real errors under an error alert (ADR 0032).
+ */
+export const log = {
+  info(message: string, fields: Record<string, string | number | boolean | null> = {}): void {
+    process.stdout.write(`${JSON.stringify({ level: 'info', message, ...fields })}\n`);
+  },
+};

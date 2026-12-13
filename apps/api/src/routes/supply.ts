@@ -44,7 +44,11 @@ export function supplyRoutes(route: ReturnType<typeof createRouter>, deps: ApiDe
     throw new ApiError(404, 'van.not_found', 'Van not found');
   });
 
-  route(endpoints.listSupplierOrders, async ({ query }, ctx) => ({ items: await listSupplierOrders(ctx.org().tx, query) }));
+  route(endpoints.listSupplierOrders, async ({ query }, ctx) => {
+    const r = await listSupplierOrders(ctx.org().tx, query);
+    if (!r.ok) throw new ApiError(400, 'request.bad_cursor', 'That page link is not valid', 'Start again from the first page.');
+    return { items: r.items, nextCursor: r.nextCursor };
+  });
 
   route(endpoints.getSupplierOrder, async ({ params }, ctx) => {
     const order = await getSupplierOrder(ctx.org().tx, params.orderId);
@@ -140,7 +144,11 @@ export function supplyRoutes(route: ReturnType<typeof createRouter>, deps: ApiDe
 
   route(endpoints.getOnHand, async ({ query }, ctx) => ({ items: await onHand(ctx.org().tx, query.locationId ?? null) }));
 
-  route(endpoints.listExceptions, async ({ query }, ctx) => ({ items: await listExceptions(ctx.org().tx, query) }));
+  route(endpoints.listExceptions, async ({ query }, ctx) => {
+    const r = await listExceptions(ctx.org().tx, query);
+    if (!r.ok) throw new ApiError(400, 'request.bad_cursor', 'That page link is not valid', 'Start again from the first page.');
+    return { items: r.items, nextCursor: r.nextCursor };
+  });
 
   route(endpoints.resolveException, async ({ params, body }, ctx) => {
     const { tx, principal } = ctx.org();

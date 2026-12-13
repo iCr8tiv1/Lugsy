@@ -1,5 +1,5 @@
 import type { ChecklistItem, JobChecklist, TechDay } from '@lugsy/contracts';
-import { MAX_MEDIA_BYTES } from '@lugsy/contracts';
+import { MAX_MEDIA_BYTES } from '@lugsy/contracts/light';
 import {
   checklistView,
   dayView,

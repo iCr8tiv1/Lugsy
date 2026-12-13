@@ -1,5 +1,6 @@
 // Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
 import { telemetry } from './instrument';
+import { log } from '@lugsy/observability';
 import pg from 'pg';
 import { createPgWorkerDb, pgPoolOptions } from '@lugsy/core';
 import { loadConfig } from './config';
@@ -27,10 +28,10 @@ const config = (() => {
 // Throws on a production start with the test provider or missing Stripe keys, before anything runs.
 const storage = storageFrom(config);
 const storageCheck = await probeStorage(storage);
-if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
+if (storageCheck.ok) log.info(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Erasing photos will fail until it is fixed.`);
 const messaging = messagingFrom(config);
-console.warn(`[messages] email: ${config.MESSAGING_EMAIL_PROVIDER}, sms: ${config.MESSAGING_SMS_PROVIDER}`);
+log.info(`[messages] email: ${config.MESSAGING_EMAIL_PROVIDER}, sms: ${config.MESSAGING_SMS_PROVIDER}`);
 const consumers = buildConsumers({
   payments: paymentsProviderFrom(config),
   distributors: distributorsFrom(config),
@@ -125,7 +126,7 @@ const watch = runLoop(
 );
 
 const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0, 12)}` : '';
-console.warn(
+log.info(
   `LUGSY workers running (${config.NODE_ENV}${release}): ${consumers.length} consumers, relay every ${config.RELAY_IDLE_MS} ms when idle` +
     (health ? `, health on :${config.PORT}` : ''),
 );

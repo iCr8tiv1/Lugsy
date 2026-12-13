@@ -20,6 +20,7 @@ export {
   assignJob,
   rescheduleJob,
   assignedJobsOverlapping,
+  assignedJobsOverlappingFor,
   updateVanForJobs,
   jobPaymentFacts,
   markPaid,

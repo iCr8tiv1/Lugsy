@@ -20,7 +20,7 @@ export function Team() {
           <h2>People</h2>
           <Loading state={members}>
             {() => (
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Team members">
                 <table>
                   <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
                   <tbody>

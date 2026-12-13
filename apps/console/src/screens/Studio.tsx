@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, type ChecklistStep, type RuleSet, type RuleSetVersion, type TireOffer, TireSize } from '@lugsy/contracts';
+import type { ChecklistStep, RuleSet, RuleSetVersion, TireOffer } from '@lugsy/contracts';
+import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, TIRE_SIZE_PATTERN } from '@lugsy/contracts/light';
 import { Loading, money, toast, useConsole, useLoad, useSave } from '../components/ui';
 
 const UNIT: Record<string, string> = { ft_lb: 'ft-lb', nm: 'N·m', psi: 'psi', kpa: 'kPa', mm: 'mm', in32: '/32"' };
@@ -59,9 +60,9 @@ function TireOffers() {
       {adding && <OfferForm onDone={() => { setAdding(false); offers.reload(); }} onCancel={() => setAdding(false)} />}
       <Loading state={offers}>
         {() => (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Tires you sell">
             <table>
-              <thead><tr><th>Tire</th><th>Size</th><th>Season</th><th className="num">Price each</th><th>On sale</th>{edit && <th />}</tr></thead>
+              <thead><tr><th>Tire</th><th>Size</th><th>Season</th><th className="num">Price each</th><th>On sale</th>{edit && <th><span className="sr">Change</span></th>}</tr></thead>
               <tbody>
                 {shown.map((o) =>
                   editing === o.id ? (
@@ -92,7 +93,7 @@ function OfferForm({ offer, onDone, onCancel }: { offer?: TireOffer; onDone: () 
   const save = offer ? update : create;
   // The API's own rule for a size; flotation sizes keep their lower-case x (33x12.50R15).
   const normalSize = f.size.trim().toUpperCase().replace(/^(\d{2})X/, '$1x');
-  const sizeOk = TireSize.safeParse(normalSize).success;
+  const sizeOk = TIRE_SIZE_PATTERN.test(normalSize);
   return (
     <form className="form card" onSubmit={async (e) => {
       e.preventDefault();
@@ -169,9 +170,9 @@ function Editor({ published, draft, editable, onSaved }: { published: RuleSetVer
 
         <div className="card">
           <div className="head"><h2>Checklist</h2><span className="muted small">What technicians record before a job counts as installed</span></div>
-          <div className="table-wrap" style={{ marginTop: 10 }}>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Checklist steps" style={{ marginTop: 10 }}>
             <table>
-              <thead><tr><th>Step</th><th>Kind</th><th>Required</th><th /></tr></thead>
+              <thead><tr><th>Step</th><th>Kind</th><th>Required</th><th><span className="sr">Remove</span></th></tr></thead>
               <tbody>
                 {steps.map((s, i) => (
                   <tr key={s.key}>
