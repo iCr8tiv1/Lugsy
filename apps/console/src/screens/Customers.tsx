@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { Customer } from '@lugsy/contracts';
-import { Loading, Panel, toast, useConsole, useLoad, useSave } from '../components/ui';
+import { IconPlus } from '../components/icons';
+import { Loading, Panel, toast, useConsole, useItem, useLoad, useSave } from '../components/ui';
 
 /** Customers: type-ahead search, details with vehicles and places, and adding one. */
 export function Customers() {
   const { client, can } = useConsole();
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // #customers/<id> opens a customer (the command bar's search lands here); #customers/new adds one.
+  const [item, setItem] = useItem('customers');
+  const open = item && item !== 'new' ? item : null;
+  const adding = item === 'new' && can('customers.manage');
+  const setOpen = (id: string | null) => setItem(id);
   useEffect(() => {
     const t = setTimeout(() => setSearch(typed.trim()), 250);
     return () => clearTimeout(t);
@@ -21,7 +25,7 @@ export function Customers() {
         <h1>Customers</h1>
         <div className="row">
           <input className="input search" type="search" placeholder="Search name, email or phone" aria-label="Search customers" value={typed} onChange={(e) => setTyped(e.target.value)} />
-          {can('customers.manage') && <button className="btn primary" onClick={() => setAdding(true)}>Add customer</button>}
+          {can('customers.manage') && <button className="btn primary" onClick={() => setItem('new')}><IconPlus />Add customer</button>}
         </div>
       </div>
       <Loading state={list}>
@@ -45,7 +49,7 @@ export function Customers() {
         )}
       </Loading>
       {open && <CustomerPanel customerId={open} onClose={() => setOpen(null)} onChanged={list.reload} />}
-      {adding && <NewCustomer onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); list.reload(); setOpen(c.id); }} />}
+      {adding && <NewCustomer onClose={() => setItem(null)} onCreated={(c) => { list.reload(); setOpen(c.id); }} />}
     </div>
   );
 }

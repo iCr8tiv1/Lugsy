@@ -1,0 +1,11 @@
+{
+  "name": "@lugsy/design",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "LUGSY's design foundation shared by the console, the technician app and the customer site: light and dark tokens, base styles and the theme switch (ADR 0034).",
+  "exports": { "./tokens.css": "./src/tokens.css", "./base.css": "./src/base.css", "./theme": "./src/theme.ts" },
+  "sideEffects": ["*.css"],
+  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^22.10.2" }
+}

@@ -35,7 +35,7 @@ export function Today() {
         </div>
       </div>
       {build.error && <div className="banner bad">{build.error}</div>}
-      <Loading state={board}>{() => <BoardView board={board.data!} isToday={date === todayIn(org.timeZone)} onOpen={setOpen} />}</Loading>
+      <Loading state={board} skeleton="cards">{() => <BoardView board={board.data!} isToday={date === todayIn(org.timeZone)} onOpen={setOpen} />}</Loading>
       {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={board.reload} />}
     </div>
   );

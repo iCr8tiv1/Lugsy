@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { JobStatus } from '@lugsy/contracts';
 import { JOB_STATUSES } from '@lugsy/contracts/light';
-import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useLoad, windowText } from '../components/ui';
+import { IconPlus } from '../components/icons';
+import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useItem, useLoad, windowText } from '../components/ui';
 import { JobPanel, zonedToUtc } from './JobPanel';
 import { NewJob } from './NewJob';
 
@@ -12,8 +13,11 @@ export function Jobs() {
   const [days, setDays] = useState(7);
   const [status, setStatus] = useState<string>('');
   const [who, setWho] = useState<'' | 'none'>('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [booking, setBooking] = useState(false);
+  // #jobs/<id> opens a job and #jobs/new starts a booking, so links, the command bar and Back all work.
+  const [item, setItem] = useItem('jobs');
+  const open = item && item !== 'new' ? item : null;
+  const booking = item === 'new' && can('jobs.book');
+  const setOpen = (id: string | null) => setItem(id);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
 
   const start = zonedToUtc(`${from}T00:00`, org.timeZone);
@@ -28,7 +32,7 @@ export function Jobs() {
       <div className="head">
         <h1>Jobs</h1>
         <div className="row">
-          {can('jobs.book') && <button className="btn primary" onClick={() => setBooking(true)}>New job</button>}
+          {can('jobs.book') && <button className="btn primary" onClick={() => setItem('new')}><IconPlus />New job</button>}
           <label className="field" style={{ fontWeight: 400 }}><span className="sr">From</span><input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setCursor(undefined); }} /></label>
           <select className="input" style={{ width: 130 }} value={days} onChange={(e) => { setDays(Number(e.target.value)); setCursor(undefined); }} aria-label="How many days">
             {[1, 7, 14, 31].map((d) => <option key={d} value={d}>{d === 1 ? 'That day' : `${d} days`}</option>)}
@@ -68,7 +72,7 @@ export function Jobs() {
         )}
       </Loading>
       {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={jobs.reload} />}
-      {booking && <NewJob onClose={() => setBooking(false)} onBooked={(jobId) => { setBooking(false); jobs.reload(); setOpen(jobId); }} />}
+      {booking && <NewJob onClose={() => setItem(null)} onBooked={(jobId) => { jobs.reload(); setOpen(jobId); }} />}
     </div>
   );
 }
