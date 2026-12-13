@@ -67,6 +67,10 @@ importers:
         version: 22.20.8
 
   adapters/payments:
+    dependencies:
+      '@stripe/stripe-js':
+        specifier: ^10.5.0
+        version: 10.5.0
     devDependencies:
       '@types/node':
         specifier: ^22.10.2
@@ -251,6 +255,9 @@ importers:
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@lugsy/payments-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/payments
       '@lugsy/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -1266,6 +1273,10 @@ packages:
 
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
+
+  '@stripe/stripe-js@10.5.0':
+    resolution: {integrity: sha512-gqWxMPhiu7YcrQKFYbHsZr8m0Ws0kgp8Xtts55lzfCpfksnJVy/vVjF/o7H0RI3y5b9ldPi3aRrZWK4j8mpaag==}
+    engines: {node: '>=12.16'}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -2943,6 +2954,8 @@ snapshots:
   '@rolldown/pluginutils@1.0.0-rc.3': {}
 
   '@rolldown/pluginutils@1.1.2': {}
+
+  '@stripe/stripe-js@10.5.0': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:

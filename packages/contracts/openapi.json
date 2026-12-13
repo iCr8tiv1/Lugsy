@@ -7666,11 +7666,25 @@
                             },
                             "clientSecret": {
                               "type": "string"
+                            },
+                            "publicKey": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "account": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "provider",
-                            "clientSecret"
+                            "clientSecret",
+                            "publicKey",
+                            "account"
                           ],
                           "additionalProperties": false
                         },

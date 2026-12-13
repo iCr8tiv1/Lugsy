@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import type { BookingSite, CreateOnlineBookingRequest, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
-import type { GeocodeAddress, Geocoder } from '@lugsy/maps-adapter';
+import { GeocoderUnavailable, type GeocodeAddress, type Geocoder } from '@lugsy/maps-adapter';
 import {
   addLocation,
   addVehicle,
@@ -42,6 +42,25 @@ type GeocodedAddressView = z.infer<typeof GeocodedAddress>;
 export interface BookingFlowDeps {
   tenancy: Tenancy;
   payments: PaymentGateway;
+  /** Address lookup. When set, a booking's map point comes from it, not from the browser. */
+  geocoder?: Geocoder | null | undefined;
+  /** The payment provider's publishable key, for its card form in the browser. Not secret. */
+  paymentsPublicKey?: string | null | undefined;
+}
+
+const mapsUnavailable = () => new ApiError(503, 'maps.unavailable', 'Address lookup is not available right now', 'Try again in a few minutes.');
+
+/** Looks an address up, turning the provider being down into a 503 the customer can retry. */
+async function lookUp(geocoder: Geocoder, address: GeocodeAddress) {
+  try {
+    return await geocoder.geocode(address);
+  } catch (e) {
+    if (e instanceof GeocoderUnavailable) {
+      console.error(`[maps] ${geocoder.provider} unavailable: ${e.message}`);
+      throw mapsUnavailable();
+    }
+    throw e;
+  }
 }
 
 const pageNotFound = () => new ApiError(404, 'booking.page_not_found', 'There is no booking page at this address');
@@ -100,8 +119,8 @@ export async function bookingSite(tx: Tx): Promise<BookingSite> {
 /** Where an address is, and whether the company works there. Needs the page switched on, like the rest of the flow. */
 export async function locateAddress(tx: Tx, geocoder: Geocoder | null, address: GeocodeAddress): Promise<GeocodedAddressView> {
   await pageContext(tx);
-  if (!geocoder) throw new ApiError(503, 'maps.unavailable', 'Address lookup is not available right now', 'Try again later.');
-  const point = await geocoder.geocode(address);
+  if (!geocoder) throw mapsUnavailable();
+  const point = await lookUp(geocoder, address);
   if (!point) throw new ApiError(422, 'address.not_found', 'We could not find that address', 'Check the street and town.');
   return { ...point, inServiceArea: await inServiceArea(tx, point) };
 }
@@ -184,7 +203,14 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
   if (offer.size !== normalizeSize(body.vehicle.tireSize)) {
     throw new ApiError(422, 'booking.size_mismatch', 'That tire does not fit this vehicle', `The vehicle takes ${body.vehicle.tireSize}; this tire is ${offer.size}.`);
   }
-  if (!(await inServiceArea(tx, body.location))) throw new ApiError(422, 'booking.out_of_area', 'That address is outside the service area');
+  // With address lookup on, the technician is sent to where the address is, not to a point the browser sent.
+  let location = body.location;
+  if (deps.geocoder) {
+    const point = await lookUp(deps.geocoder, body.location.address);
+    if (!point) throw new ApiError(422, 'address.not_found', 'We could not find that address', 'Check the street and town.');
+    location = { ...body.location, lat: point.lat, lng: point.lng };
+  }
+  if (!(await inServiceArea(tx, location))) throw new ApiError(422, 'booking.out_of_area', 'That address is outside the service area');
 
   const description = describeTire(offer);
   const priced = await previewPrice(tx, { tirePriceCents: offer.unitPriceCents, tireCount: body.tireCount, tireDescription: description });
@@ -215,7 +241,7 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
       contact: body.contact,
       marketingOk: body.marketingOk,
       vehicle: body.vehicle,
-      location: body.location,
+      location,
       tire: { description, productId: offer.productId },
     },
   });
@@ -227,7 +253,11 @@ async function withCard(tx: Tx, deps: BookingFlowDeps, booking: OnlineBookingRec
   const card = await startCardSetup(tx, deps.payments, booking.id);
   if (!card.ok) throw notAccepting();
   if (booking.cardSetupId !== card.cardSetupId) await attachCardSetup(tx, booking.id, card.cardSetupId);
-  return { ...publicView(booking), cardSetup: { provider: card.provider, clientSecret: card.clientSecret } };
+  const hasForm = card.provider !== 'test';
+  return {
+    ...publicView(booking),
+    cardSetup: { provider: card.provider, clientSecret: card.clientSecret, publicKey: hasForm ? (deps.paymentsPublicKey ?? null) : null, account: hasForm ? card.accountRef : null },
+  };
 }
 
 /**

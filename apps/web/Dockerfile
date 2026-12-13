@@ -16,5 +16,8 @@ ENV VITE_LUGSY_API_URL=${VITE_LUGSY_API_URL} VITE_LUGSY_AUTH_URL=${VITE_LUGSY_AU
 RUN pnpm install --offline --frozen-lockfile && pnpm --filter @lugsy/web build
 
 FROM caddy:2-alpine
+# The booking site's card form is the payment provider's (ADR 0030): allow its script and frames, nothing more.
+ENV CSP_SCRIPT_EXTRA="https://js.stripe.com https://*.js.stripe.com" \
+    CSP_FRAME_EXTRA="https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com"
 COPY tools/static/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/apps/web/dist /srv

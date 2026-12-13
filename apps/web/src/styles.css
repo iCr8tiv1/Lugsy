@@ -113,3 +113,6 @@ input[aria-invalid='true'] { border-color: #c4321f; }
 .when.big { font-size: 17px; color: var(--ink); }
 .done > .muted { margin-top: 14px; }
 @media (max-width: 360px) { .row3, .row3.addr { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
+.cardform { margin-top: 16px; }
+.cardform-box { min-height: 40px; }
+.small-pad { min-height: 80px; margin: 0; }

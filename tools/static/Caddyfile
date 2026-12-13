@@ -1,4 +1,6 @@
-# Serves a built web app (apps/field, apps/web) as static files (ADR 0027, 0028).
+# Serves a built web app (apps/field, apps/web, apps/console) as static files (ADR 0027, 0028, 0029).
+# An app that embeds a provider's form adds that provider's hosts with CSP_SCRIPT_EXTRA and CSP_FRAME_EXTRA
+# (the booking site adds the card form's, ADR 0030); the others allow scripts and frames from themselves only.
 # Hashed assets are cached for a year; the page, service worker and manifest are always checked again.
 {
 	admin off
@@ -10,7 +12,7 @@
 	encode zstd gzip
 
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' {$CSP_SCRIPT_EXTRA}; frame-src 'self' {$CSP_FRAME_EXTRA}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		Referrer-Policy "no-referrer"
 		X-Content-Type-Options "nosniff"
 		Permissions-Policy "camera=(self), geolocation=(self), microphone=()"

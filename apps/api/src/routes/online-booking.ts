@@ -71,9 +71,12 @@ export function onlineBookingRoutes(route: ReturnType<typeof createRouter>, deps
     return booking;
   });
 
-  route(endpoints.geocodeBookingAddress, async ({ params, query }, ctx) =>
-    withBookingPage(deps, params.slug, ctx.correlationId, (tx) => locateAddress(tx, deps.geocoder ?? null, query)),
-  );
+  route(endpoints.geocodeBookingAddress, async ({ params, query }, ctx) => {
+    // Each lookup costs money past the provider's free allowance: limit them per address on top of the general limit.
+    const rate = deps.rateLimiter.take(`geocode:${ctx.clientAddress}`, deps.limits.geocodesPerMinute ?? 20, deps.now());
+    if (!rate.allowed) throw new ApiError(429, 'booking.too_many', 'Too many address lookups from this address', `Try again in ${rate.retryAfterSeconds} seconds.`);
+    return withBookingPage(deps, params.slug, ctx.correlationId, (tx) => locateAddress(tx, deps.geocoder ?? null, query));
+  });
 
   route(endpoints.completeTestCard, async ({ params, body }, ctx) =>
     withBookingPage(deps, params.slug, ctx.correlationId, (tx) => completeTestCardForBooking(tx, deps.completeTestCard ?? null, params.bookingId, body.clientSecret, deps.now())),

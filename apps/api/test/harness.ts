@@ -1,5 +1,4 @@
 import { createMemoryTenancy, type MemoryFixture } from '@lugsy/core/testing';
-import { testGeocoder } from '@lugsy/maps-adapter';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
 import { memoryStorage } from '@lugsy/storage-adapter';
 import { createTestDistributor, manualDistributor } from '@lugsy/distributors-adapter';
@@ -72,7 +71,6 @@ export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
     tenancy,
     payments: payments.provider,
     completeTestCard: (secret, nowMs) => payments.completeTestCard(secret, nowMs),
-    geocoder: testGeocoder({ center: { lat: 42.35, lng: -71.05 }, radiusKm: 3 }),
     distributors: { manual: manualDistributor, test: distributor.distributor },
     storage,
     rateLimiter: createMemoryRateLimiter(),
@@ -90,3 +88,12 @@ export const headers = (who?: Who, orgId?: string, extra: Record<string, string>
   ...(orgId ? { 'lugsy-org-id': orgId } : {}),
   ...extra,
 });
+
+/**
+ * A time zone where it is mid-morning (about 10:00) right now, for suites whose jobs sit a few hours either
+ * side of now and must all fall on the company's today, whatever hour the suite runs. Etc/GMT-5 is UTC+5.
+ */
+export function midMorningZone(nowMs = Date.now()): string {
+  const offset = ((10 - new Date(nowMs).getUTCHours() + 36) % 24) - 12; // hours ahead of UTC, -12..11
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+}

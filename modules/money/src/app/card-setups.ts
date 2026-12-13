@@ -23,7 +23,8 @@ export interface CardSetupRecord {
 const toRecord = (r: Row): CardSetupRecord => ({ id: r.id, status: r.status, bookingId: r.booking_id, jobId: r.job_id, failureCode: r.failure_code });
 
 export type StartCardSetupResult =
-  | { ok: true; cardSetupId: string; clientSecret: string; provider: string }
+  /** accountRef: the organization's account with the provider, which the provider's card form needs. */
+  | { ok: true; cardSetupId: string; clientSecret: string; provider: string; accountRef: string }
   | { ok: false; reason: 'no_account' | 'account_not_enabled' };
 
 /**
@@ -38,7 +39,7 @@ export async function startCardSetup(tx: Tx, gateway: PaymentGateway, bookingId:
   const existing = (await tx.query<Row>(`select ${COLUMNS} from money.card_setups where booking_id = $1 and status <> 'removed' order by id limit 1`, [bookingId])).rows[0];
   if (existing) {
     // Read the existing setup back rather than create it again: provider idempotency keys expire.
-    return { ok: true, cardSetupId: existing.id, clientSecret: await gateway.cardSetupSecret(existing.setup_ref, existing.account_ref), provider: existing.provider };
+    return { ok: true, cardSetupId: existing.id, clientSecret: await gateway.cardSetupSecret(existing.setup_ref, existing.account_ref), provider: existing.provider, accountRef: existing.account_ref };
   }
   const setupId = (await tx.query<{ id: string }>('select core.uuid_v7() as id')).rows[0]?.id ?? '';
   const setup = await gateway.setupCard({ setupId, orgId, bookingId, accountRef: account.account_ref });
@@ -47,7 +48,7 @@ export async function startCardSetup(tx: Tx, gateway: PaymentGateway, bookingId:
      values ($1, (select core.current_org_id()), $2, $3, $4, $5, $6)`,
     [setupId, gateway.key, account.account_ref, setup.setupRef, setup.customerRef, bookingId],
   );
-  return { ok: true, cardSetupId: setupId, clientSecret: setup.clientSecret, provider: gateway.key };
+  return { ok: true, cardSetupId: setupId, clientSecret: setup.clientSecret, provider: gateway.key, accountRef: account.account_ref };
 }
 
 async function markSaved(tx: Tx, r: Row, paymentMethodRef: string): Promise<void> {

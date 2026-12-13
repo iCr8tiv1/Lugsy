@@ -189,7 +189,16 @@ export const OnlineBooking = z.object({
 
 export const CreatedOnlineBooking = OnlineBooking.extend({
   /** For the payment provider's own card form. The card is saved, not charged. Null once the booking is no longer waiting for it. */
-  cardSetup: z.object({ provider: z.string(), clientSecret: z.string() }).nullable(),
+  cardSetup: z
+    .object({
+      provider: z.string(),
+      clientSecret: z.string(),
+      /** The provider's publishable key for its card form. Not secret. Null where the provider has no form (test). */
+      publicKey: z.string().nullable(),
+      /** The organization's account with the provider, which the form saves the card to. Not secret. */
+      account: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 const slugParams = z.object({ slug: BookingSlug });

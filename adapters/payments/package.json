@@ -3,7 +3,19 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
-  "devDependencies": { "@types/node": "^22.10.2" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  },
+  "dependencies": {
+    "@stripe/stripe-js": "^10.5.0"
+  },
+  "description": "Payment providers behind one interface (rule 9): Stripe Connect and a test provider on the server; the provider's card form in browsers (./browser)."
 }
