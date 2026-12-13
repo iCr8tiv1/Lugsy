@@ -48,6 +48,16 @@ postgresql://lugsy_api.<project-ref>:<password>@<pooler-host>:5432/postgres?sslm
 
 Percent-encode any `@ : / ? #` in a password.
 
+**Or connect directly** to `db.<project-ref>.supabase.co:5432` with the plain role name (`lugsy_api`), and
+turn on outbound IPv6 for the Railway service, since Supabase's direct address is IPv6-only. Staging does
+this. It keeps each password in a shared variable that the URL references, so nobody builds the URL by hand:
+
+```
+postgresql://lugsy_api:${{shared.LUGSY_API_DB_PASSWORD}}@db.<project-ref>.supabase.co:5432/postgres?sslmode=no-verify
+```
+
+Use letters and digits only for passwords inserted this way: the reference is not percent-encoded.
+
 Each login carries its own limits (migrations 0005 and 0009), so they hold through any pooler. For
 `lugsy_api`, a statement stops after 15 s, a lock wait after 5 s, and an idle open transaction after 30 s.
 For `lugsy_workers` the limits are 60 s, 5 s and 60 s.
