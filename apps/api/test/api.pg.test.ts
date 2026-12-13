@@ -516,6 +516,8 @@ describe('online booking', () => {
     expect(JobLedger.parse(await (await send('GET', `/v1/jobs/${jobId}/ledger`, 'owner', org)).json()).totals).toEqual({ debitCents: done.amountCents, creditCents: done.amountCents });
     expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'payment.captured' and aggregate_id = $2", [org, done.id])).toBe(1);
     expect(await codeOf(await finish(undefined, 'ob-pay-024'))).toBe('payment.not_pending');
+    // The technician's phone reads the job's payments to show "Paid".
+    expect((await (await send('GET', `/v1/jobs/${jobId}/payments`, 'tech', org)).json()) as unknown).toMatchObject({ items: [{ id: done.id, status: 'captured', savedCard: true }] });
     expect(await codeOf(await send('POST', `/v1/jobs/${jobId}/payments/test-complete`, 'owner', ids.solo, {}, 'ob-pay-025'))).toBe('job.not_found');
   });
 

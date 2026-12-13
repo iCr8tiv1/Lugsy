@@ -56,6 +56,8 @@ had no way to do it either. The technician also could not clock out.
   - otherwise, or after a decline, "Take payment" opens the provider's own form for the customer to fill
     in. The form uses `mountCardForm` with `purpose: 'pay'`, which confirms the PaymentIntent with
     `confirmPayment`, on the organization's connected account.
+  - That PaymentIntent allows no redirect-based methods, like the saved-card charge and the booking
+    site's card setup: a redirect would take the phone away from the app in the middle of the job.
   - The job becomes paid only from the provider's confirmation (the webhook), never from the phone.
   - Payment needs signal, so these calls are never queued in the offline outbox.
 - **The API returns what the form needs.** `createJobPayment` now also returns `publicKey` and `account`,

@@ -139,10 +139,12 @@ export function createStripeProvider(options: StripeOptions): PaymentsProvider {
           throw e;
         }
       }
+      // Paid on site in the technician app's card form (ADR 0031). No redirect-based methods: a redirect
+      // would take the phone away from the app in the middle of the job.
       const pi = await call('POST', '/v1/payment_intents', {
         idempotencyKey: `lugsy_payment_${input.paymentId}`,
         account: input.accountRef,
-        body: { amount: input.amountCents, currency: input.currency.toLowerCase(), 'automatic_payment_methods[enabled]': 'true', ...metadata },
+        body: { amount: input.amountCents, currency: input.currency.toLowerCase(), 'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never', ...metadata },
       });
       return created(pi, null);
     },

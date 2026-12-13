@@ -38,7 +38,7 @@ describe('Stripe provider', () => {
     expect(call?.url).toBe('https://api.stripe.com/v1/payment_intents');
     expect(call?.headers).toMatchObject({ authorization: 'Bearer sk_test_x', 'idempotency-key': 'lugsy_payment_p1', 'stripe-account': 'acct_9' });
     const body = new URLSearchParams(call?.body);
-    expect([body.get('amount'), body.get('currency'), body.get('metadata[lugsy_org_id]'), body.get('automatic_payment_methods[enabled]')]).toEqual(['82784', 'usd', 'o1', 'true']);
+    expect([body.get('amount'), body.get('currency'), body.get('metadata[lugsy_org_id]'), body.get('automatic_payment_methods[enabled]'), body.get('automatic_payment_methods[allow_redirects]')]).toEqual(['82784', 'usd', 'o1', 'true', 'never']);
   });
 
   it('turns Stripe errors into ProviderError with the provider code', async () => {
