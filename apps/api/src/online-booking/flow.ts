@@ -255,7 +255,7 @@ async function finalize(tx: Tx, booking: OnlineBookingRecord): Promise<OnlineBoo
 
   // A new customer record each time: matching on an unverified phone or email would let anyone attach
   // to someone else's record. The duplicate check flags possible matches for the office instead.
-  const customer = await createCustomer(tx, { name: details.contact.name, phone: details.contact.phone, email: details.contact.email ?? null, marketingOk: details.marketingOk, allowDuplicate: true });
+  const customer = await createCustomer(tx, { name: details.contact.name, phone: details.contact.phone, email: details.contact.email ?? null, marketingOk: details.marketingOk, textsOk: details.contact.textUpdates ?? false, allowDuplicate: true });
   if (!customer.ok) throw new Error('creating the customer for an online booking failed');
   const customerId = customer.customer.id;
   const vehicle = await addVehicle(tx, customerId, { year: details.vehicle.year, make: details.vehicle.make, model: details.vehicle.model, frontTireSize: details.vehicle.tireSize });

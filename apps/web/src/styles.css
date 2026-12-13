@@ -1,0 +1,31 @@
+/* LUGSY customer pages: the prototype's tokens (navy #112842, blue #0750C6, warm background). */
+:root { --bg: #f4f3ee; --ink: #112842; --ink-2: #5b6068; --blue: #0750c6; --line: #e2e0d8; --chip: #ecebe3; --ok: #157347; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font: 700 26px/1.15 Montserrat, system-ui, sans-serif; margin: 6px 0 8px; letter-spacing: -0.01em; }
+.page { max-width: 480px; margin: 0 auto; min-height: 100dvh; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.top { background: var(--ink); color: #fff; margin: 0 -16px; padding: 18px 20px 40px; display: flex; align-items: center; justify-content: space-between; border-radius: 0 0 24px 24px; }
+.brand { font: 700 18px Montserrat, system-ui, sans-serif; }
+.tag { background: #1c3963; color: #c9ccd1; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.hero { margin-top: -28px; box-shadow: 0 8px 24px rgba(17, 40, 66, 0.08); }
+.center { display: grid; place-items: center; min-height: 160px; margin-top: 24px; }
+.when { margin: 0; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.muted { color: var(--ink-2); margin: 0; }
+.eta { margin: 4px 0 6px; display: flex; align-items: baseline; gap: 6px; }
+.eta-num { font: 700 56px/1 Montserrat, system-ui, sans-serif; color: var(--blue); font-variant-numeric: tabular-nums; }
+.eta-unit { font: 700 20px Montserrat, system-ui, sans-serif; color: var(--blue); }
+.road { width: 100%; height: auto; margin-top: 16px; display: block; }
+.van { transition: transform 0.9s ease; }
+.stale { margin: 12px 0 0; font-size: 13px; color: #9a5b00; background: #fbf0dc; padding: 8px 12px; border-radius: 10px; }
+.steps { list-style: none; margin: 0; padding: 16px 20px; background: #fff; border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 14px; }
+.steps li { display: flex; align-items: center; gap: 12px; color: var(--ink-2); font-weight: 600; }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); flex: 0 0 auto; }
+.steps li.past { color: var(--ok); }
+.steps li.past .dot { background: var(--ok); border-color: var(--ok); }
+.steps li.now { color: var(--ink); }
+.steps li.now .dot { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 0 4px #e6eefb; }
+.foot { margin-top: auto; text-align: center; color: var(--ink-2); font-size: 13px; padding-top: 12px; }
+.spinner { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--blue); border-right-color: transparent; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

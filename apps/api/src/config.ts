@@ -35,6 +35,29 @@ export const ApiConfig = z
     TRUST_PROXY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     /** Online bookings one address may start per minute: each holds a window, so this is kept low. */
     RATE_LIMIT_BOOKINGS_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(3),
+    /**
+     * Web apps on other addresses that may call the API from a browser (the technician app, the
+     * console), comma-separated, exact origins. Plain http only for localhost. Empty: none.
+     */
+    CORS_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v, ctx) => {
+        const origins = v.split(',').map((o) => o.trim()).filter(Boolean);
+        for (const o of origins) {
+          let u: URL | null = null;
+          try {
+            u = new URL(o);
+          } catch {
+            // reported below
+          }
+          const local = u && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+          if (!u || u.origin !== o || !/^[a-z0-9.-]+$/.test(u.hostname) || (u.protocol !== 'https:' && !(local && u.protocol === 'http:'))) {
+            ctx.addIssue({ code: 'custom', message: `CORS_ORIGINS: "${o}" is not an exact https origin like https://tech.lugsy.app` });
+          }
+        }
+        return origins;
+      }),
     NODE_ENV: z.string().default('development'),
     /** Offers the in-memory test distributor outside production (never in production). */
     ENABLE_TEST_DISTRIBUTOR: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),

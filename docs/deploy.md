@@ -114,6 +114,8 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `TRUST_PROXY`      | `true` (Railway's edge sets `X-Forwarded-For`)                         |
 | `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) in production |
 
+| `CORS_ORIGINS`     | the technician app's address, e.g. `https://tech.lugsy.app` (comma-separated, exact https origins). Empty: no browser app can call the API |
+
 `PORT` is set by Railway. Optional tuning: `DB_POOL_MAX` (10) and the `RATE_LIMIT_*` settings in `apps/api/src/config.ts`.
 
 ### `workers`
@@ -124,12 +126,45 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `NODE_ENV`          | `staging`                                             |
 | `PAYMENTS_PROVIDER` | same as the API (refunds go to the processor that took the payment) |
 
+| `TRACK_URL_TEMPLATE` | the tracking page with `{token}`, e.g. `https://<web-domain>/#{token}` (ADR 0028). Must be public https on a deployment |
+| `STAFF_APP_URL`     | the technician app's address, where invited staff accept |
+| `MESSAGING_EMAIL_PROVIDER` | `test` in staging (records, sends nothing) until a LUGSY domain is verified with Resend; then `resend` with `RESEND_API_KEY` (*secret*) and `MESSAGING_EMAIL_FROM` (e.g. `notify@<domain>`). Production refuses `test` |
+| `MESSAGING_SMS_PROVIDER` | `test` in staging, `off` in production until a real SMS provider is added |
+
 `PORT` is set by Railway and turns on the health server. Optional tuning: `DB_POOL_MAX` (5),
 `PING_RETENTION_DAYS` (30, how long technicians' GPS trail is kept), `HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
 `apps/workers/src/config.ts`.
 
 The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it
 gets production's rules (Stripe and a checked certificate) and refuses to start rather than running loose.
+
+### Web apps: technician app (`apps/field`, ADR 0027) and tracking page (`apps/web`, ADR 0028)
+
+Each has a Dockerfile that builds the app and serves it with Caddy (`tools/static/Caddyfile`: security
+headers, long caching for hashed files, `/health`). On Railway, add a service per app from the repo with
+its Dockerfile path, set the `VITE_*` values below as service variables (Railway passes them as build
+arguments), and generate a domain. Then:
+
+- add both domains to the API's `CORS_ORIGINS`;
+- set the workers' `TRACK_URL_TEMPLATE` to `https://<web-domain>/#{token}` and `STAFF_APP_URL` to the
+  technician app's domain;
+- in Supabase → Authentication → URL configuration, set the Site URL to the technician app's domain, so
+  the confirmation email for a new account opens it.
+
+The tracking page needs only `VITE_LUGSY_API_URL`.
+
+A static web app: `pnpm --filter @lugsy/field build` writes `apps/field/dist`. It is told where things are at
+build time; none of these are secret:
+
+| Variable                          | Value                                             |
+| --------------------------------- | ------------------------------------------------- |
+| `VITE_LUGSY_API_URL`              | the API's address, e.g. `https://api-production-0d51612c.up.railway.app` |
+| `VITE_LUGSY_AUTH_URL`             | `https://<project-ref>.supabase.co`               |
+| `VITE_LUGSY_AUTH_PUBLISHABLE_KEY` | the Supabase project's publishable key            |
+
+Without them the build is demo-only. Wherever it is hosted, add its origin to the API's `CORS_ORIGINS`, and
+allow `PUT` from that origin on the media bucket (with the `content-type` header) so phones can upload photos
+to their signed links. Serve it over https: phones only install and cache apps from secure addresses.
 
 ## Migrations
 

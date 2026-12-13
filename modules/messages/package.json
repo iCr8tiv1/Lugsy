@@ -1,0 +1,26 @@
+{
+  "name": "@lugsy/messages",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Messages to customers and invited staff: booking confirmations, on-the-way texts with a tracking link, invitations (ADR 0028).",
+  "exports": { ".": "./src/public.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
+    "test:db": "vitest run --no-file-parallelism test/messages.pg.test.ts"
+  },
+  "dependencies": {
+    "@lugsy/booking": "workspace:*",
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/core": "workspace:*",
+    "@lugsy/jobs": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@lugsy/catalog": "workspace:*",
+    "@lugsy/quote": "workspace:*",
+    "@types/pg": "^8.11.10",
+    "pg": "^8.13.1"
+  }
+}

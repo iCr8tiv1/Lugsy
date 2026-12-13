@@ -9,7 +9,8 @@ import { emit, type Tx } from '@lugsy/core';
  */
 
 export interface OnlineBookingDetails {
-  contact: { name: string; phone: string; email?: string | undefined };
+  /** textUpdates: the customer ticked "Text me updates". Missing on bookings started before step 17. */
+  contact: { name: string; phone: string; email?: string | undefined; textUpdates?: boolean | undefined };
   marketingOk: boolean;
   vehicle: { year?: number | undefined; make: string; model: string; tireSize: string };
   location: { address: { line1: string; line2?: string | undefined; city: string; region: string; postalCode: string; country: string }; lat: number; lng: number; siteNotes?: string | undefined };

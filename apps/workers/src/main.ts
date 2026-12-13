@@ -5,6 +5,7 @@ import { createMonitor } from './monitor';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
+import { messagingFrom } from '@lugsy/messaging-adapter';
 import { buildConsumers } from './consumers';
 import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning } from './retention';
 import { runLoop } from './loop';
@@ -26,7 +27,18 @@ const storage = storageFrom(config);
 const storageCheck = await probeStorage(storage);
 if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Erasing photos will fail until it is fixed.`);
-const consumers = buildConsumers({ payments: paymentsProviderFrom(config), distributors: distributorsFrom(config), storage });
+const messaging = messagingFrom(config);
+console.warn(`[messages] email: ${config.MESSAGING_EMAIL_PROVIDER}, sms: ${config.MESSAGING_SMS_PROVIDER}`);
+const consumers = buildConsumers({
+  payments: paymentsProviderFrom(config),
+  distributors: distributorsFrom(config),
+  storage,
+  messages: {
+    channels: messaging,
+    links: { track: (token) => config.TRACK_URL_TEMPLATE.replace('{token}', token), staffApp: config.STAFF_APP_URL },
+    now: () => new Date(),
+  },
+});
 // The driver reads PGPASSWORD itself; hand it the trimmed value so a pasted line break cannot break sign-in.
 if (config.PGPASSWORD) process.env.PGPASSWORD = config.PGPASSWORD;
 const pool = new pg.Pool(

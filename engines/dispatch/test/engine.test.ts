@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceKm, driveMinutes, planDay, serviceMinutes, type PlanJob, type PlanSettings, type PlanShift } from '../src/index';
+import { arrivalMinutes, distanceKm, driveMinutes, planDay, serviceMinutes, type PlanJob, type PlanSettings, type PlanShift } from '../src/index';
 
 const settings: PlanSettings = { averageSpeedKmh: 40, roadFactor: 1.3, serviceMinutesBase: 25, serviceMinutesPerTire: 10, bufferMinutes: 5 };
 const H = 3_600_000;
@@ -22,6 +22,21 @@ describe('travel estimates', () => {
     expect(driveMinutes(hub, hub, settings)).toBe(5);
     expect(driveMinutes(hub, quincy, settings)).toBe(Math.ceil(((distanceKm(hub, quincy) * 1.3) / 40) * 60) + 5);
     expect(serviceMinutes({ tireCount: 4 }, settings)).toBe(65);
+  });
+});
+
+describe('arrival estimates', () => {
+  const s = { averageSpeedKmh: 40, roadFactor: 1.35 };
+  it('uses road distance and speed without the planning buffer, rounding up', () => {
+    // About 10 km straight, 13.5 km of road at 40 km/h: 20.25 minutes.
+    const from = { lat: 27.95, lng: -82.46 };
+    const to = { lat: 27.95 + 10 / 111.195, lng: -82.46 };
+    expect(arrivalMinutes(from, to, s)).toBe(21);
+  });
+  it('says at least a minute until the van is there, then 0', () => {
+    const p = { lat: 27.95, lng: -82.46 };
+    expect(arrivalMinutes(p, { lat: 27.9505, lng: -82.46 }, s)).toBe(1);
+    expect(arrivalMinutes(p, p, s)).toBe(0);
   });
 });
 

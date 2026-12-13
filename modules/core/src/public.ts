@@ -22,7 +22,7 @@ export type {
 } from './app/tenancy';
 export { emit, type ActorKind } from './app/events';
 export { redactStoredResponses } from './app/idempotency-redaction';
-export { memberCan, membersWithPermission } from './app/members';
+export { memberCan, membersWithPermission, memberDisplayName } from './app/members';
 export { lockFor } from './app/locks';
 export { organizationProfile, type OrganizationProfile } from './app/organization-profile';
 export { inServiceArea } from './app/zones';
@@ -37,6 +37,7 @@ export {
   listMembers,
   updateMember,
   listInvitations,
+  invitationForMessage,
   createInvitation,
   revokeInvitation,
   myInvitations,

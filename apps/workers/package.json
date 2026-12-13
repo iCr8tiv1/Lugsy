@@ -8,7 +8,7 @@
     "build": "node ../../tools/bundle.mjs src/main.ts dist/main.mjs",
     "start": "node --enable-source-maps dist/main.mjs",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run --no-file-parallelism test/relay.pg.test.ts test/refunds.pg.test.ts test/retention.pg.test.ts test/supply.pg.test.ts test/planning.pg.test.ts test/field.pg.test.ts",
+    "test:db": "vitest run --no-file-parallelism test/relay.pg.test.ts test/refunds.pg.test.ts test/retention.pg.test.ts test/supply.pg.test.ts test/planning.pg.test.ts test/field.pg.test.ts test/messages.pg.test.ts",
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {
@@ -18,6 +18,8 @@
     "@lugsy/dispatch": "workspace:*",
     "@lugsy/distributors-adapter": "workspace:*",
     "@lugsy/jobs": "workspace:*",
+    "@lugsy/messages": "workspace:*",
+    "@lugsy/messaging-adapter": "workspace:*",
     "@lugsy/money": "workspace:*",
     "@lugsy/payments-adapter": "workspace:*",
     "@lugsy/storage-adapter": "workspace:*",

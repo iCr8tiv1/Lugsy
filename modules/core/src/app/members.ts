@@ -37,3 +37,13 @@ export async function membersWithPermission(tx: Tx, permission: string): Promise
   const defs = roles.rows.map((r) => ({ orgId: r.org_id, key: r.key, permissions: r.permissions }));
   return m.rows.filter((r) => permissionsFor(r.role_keys, defs).has(permission)).map((r) => ({ userId: r.user_id, name: r.display_name }));
 }
+
+/** A member's display name in the current organization, or null when they are not an active member. */
+export async function memberDisplayName(tx: Tx, userId: string): Promise<string | null> {
+  const { rows } = await tx.query<{ display_name: string }>(
+    `select u.display_name from core.memberships m join core.users u on u.id = m.user_id
+      where m.user_id = $1 and m.status = 'active'`,
+    [userId],
+  );
+  return rows[0]?.display_name ?? null;
+}

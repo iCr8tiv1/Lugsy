@@ -26,6 +26,8 @@ export const Customer = z.object({
   email: z.string().nullable(),
   phone: z.string().nullable(),
   marketingOk: z.boolean(),
+  /** Agreed to text messages about their bookings. Email needs no separate agreement. */
+  textsOk: z.boolean(),
   version: z.number().int().positive(),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -39,6 +41,8 @@ export const CreateCustomerRequest = z.object({
   email: Email.nullable().optional(),
   phone: Phone.nullable().optional(),
   marketingOk: z.boolean().default(false),
+  /** Only when the customer said yes to texts about their bookings. */
+  textsOk: z.boolean().default(false),
   /**
    * A customer with the same phone or email already on file gets 409 customer.possible_duplicate,
    * listing the existing record in `related`. Send true to create a separate customer anyway.
@@ -54,10 +58,11 @@ export const UpdateCustomerRequest = z
     email: Email.nullable().optional(),
     phone: Phone.nullable().optional(),
     marketingOk: z.boolean().optional(),
+    textsOk: z.boolean().optional(),
     /** As on create: a new phone or email already on another customer gets 409 unless this is true. */
     allowDuplicate: z.boolean().optional(),
   })
-  .refine((b) => ['name', 'email', 'phone', 'marketingOk'].some((k) => k in b), 'Change at least one field');
+  .refine((b) => ['name', 'email', 'phone', 'marketingOk', 'textsOk'].some((k) => k in b), 'Change at least one field');
 
 export const ListCustomersQuery = z.object({
   /**

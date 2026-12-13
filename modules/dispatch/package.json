@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run --no-file-parallelism test/dispatch.pg.test.ts test/planning.pg.test.ts test/field.pg.test.ts"
+    "test:db": "vitest run --no-file-parallelism test/dispatch.pg.test.ts test/planning.pg.test.ts test/field.pg.test.ts test/tracking.pg.test.ts"
   },
   "dependencies": {
     "@lugsy/booking": "workspace:*",

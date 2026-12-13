@@ -45,6 +45,7 @@ export {
   type ListMediaOutcome,
 } from './app/field';
 export { getChecklist, checklistProgress } from './app/checklist';
+export { trackingLinkFor, trackingTarget, trackingFacts, type TrackingFacts } from './app/tracking';
 export type { MediaStore } from './domain/media-store';
 export { decideTransition, nextStatuses, type TransitionRule, type TransitionDecision } from './domain/transitions';
 export { openException, listExceptions, resolveException, resolveOpenException, openExceptionCodes, type ResolveResult } from './app/exceptions';

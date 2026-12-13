@@ -58,6 +58,20 @@ export const WorkerConfig = z
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default(LOCAL_TEST_WEBHOOK_SECRET),
+    /**
+     * Customer and invitation messages (ADR 0028). Email: resend (production), test (records in memory,
+     * sends nothing) or off. SMS: test or off until a real provider is added.
+     */
+    MESSAGING_EMAIL_PROVIDER: z.enum(['resend', 'test', 'off']).default('test'),
+    MESSAGING_SMS_PROVIDER: z.enum(['test', 'off']).default('test'),
+    /** Secret, set by a person. */
+    RESEND_API_KEY: z.string().min(10).optional(),
+    /** The address emails come from, on a domain verified with the provider, e.g. notify@lugsy.app. */
+    MESSAGING_EMAIL_FROM: z.email().optional(),
+    /** The customer's tracking page; {token} is replaced with the job's link token. */
+    TRACK_URL_TEMPLATE: z.string().includes('{token}').default('http://localhost:5174/#{token}'),
+    /** Where invited staff sign in to accept (the technician app until the console exists). */
+    STAFF_APP_URL: z.url().default('http://localhost:5173'),
   })
   .superRefine((e, ctx) => {
     // A deployment with no password would only fail authentication, and repeated failures get the host
@@ -71,6 +85,27 @@ export const WorkerConfig = z
     // Memory storage forgets every photo on restart and its links cannot be opened: local development only.
     if (isDeployed(e.NODE_ENV) && e.STORAGE_PROVIDER === 'memory') {
       ctx.addIssue({ code: 'custom', path: ['STORAGE_PROVIDER'], message: 'A deployment keeps photos in S3-compatible storage: set STORAGE_PROVIDER=s3 and the S3_* settings' });
+    }
+    if (e.MESSAGING_EMAIL_PROVIDER === 'resend' && !(e.RESEND_API_KEY && e.MESSAGING_EMAIL_FROM)) {
+      ctx.addIssue({ code: 'custom', path: ['MESSAGING_EMAIL_PROVIDER'], message: 'MESSAGING_EMAIL_PROVIDER=resend needs RESEND_API_KEY and MESSAGING_EMAIL_FROM' });
+    }
+    // In production a "test" sender would record messages as sent while customers get nothing.
+    if (e.NODE_ENV === 'production' && (e.MESSAGING_EMAIL_PROVIDER === 'test' || e.MESSAGING_SMS_PROVIDER === 'test')) {
+      ctx.addIssue({ code: 'custom', path: ['MESSAGING_EMAIL_PROVIDER'], message: 'Production sends real messages: use MESSAGING_EMAIL_PROVIDER=resend (or off) and MESSAGING_SMS_PROVIDER=off' });
+    }
+    // Links in messages must open on a customer's phone.
+    if (isDeployed(e.NODE_ENV)) {
+      for (const [key, value] of [['TRACK_URL_TEMPLATE', e.TRACK_URL_TEMPLATE], ['STAFF_APP_URL', e.STAFF_APP_URL]] as const) {
+        let url: URL | null = null;
+        try {
+          url = new URL(value.replace('{token}', 'x'));
+        } catch {
+          // reported below
+        }
+        if (!url || url.protocol !== 'https:' || url.hostname === 'localhost') {
+          ctx.addIssue({ code: 'custom', path: [key], message: `${key} must be a public https address on a deployment` });
+        }
+      }
     }
     const tls = databaseTlsProblem(e.NODE_ENV, e.DATABASE_URL, e.DATABASE_SSL_CA);
     if (tls) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: tls });

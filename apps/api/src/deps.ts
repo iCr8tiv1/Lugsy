@@ -20,6 +20,8 @@ export interface ApiDeps {
   limits: { ipPerMinute: number; userPerMinute: number; bookingsPerMinute?: number };
   /** Read the client address from X-Forwarded-For. Only behind a proxy that sets it. */
   trustProxy: boolean;
+  /** Browser apps on other origins allowed to call the API (exact origins). */
+  corsOrigins?: readonly string[];
   now: () => number;
   /** The build being run, reported by /health. */
   release?: string | undefined;

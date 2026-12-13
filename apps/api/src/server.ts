@@ -54,6 +54,7 @@ const app = createApp({
   rateLimiter: createMemoryRateLimiter(),
   limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE, bookingsPerMinute: config.RATE_LIMIT_BOOKINGS_PER_MINUTE },
   trustProxy: config.TRUST_PROXY,
+  corsOrigins: config.CORS_ORIGINS,
   now: () => Date.now(),
   release: config.LUGSY_RELEASE,
 });

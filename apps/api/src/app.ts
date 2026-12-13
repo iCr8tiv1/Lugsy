@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { endpoints, problem } from '@lugsy/contracts';
+import { cors } from 'hono/cors';
+import { endpoints, ORG_HEADER, problem } from '@lugsy/contracts';
 import { ORGANIZATION_KINDS } from '@lugsy/core';
 import { previewRuleSet } from '@lugsy/catalog';
 import type { ApiDeps } from './deps';
@@ -17,6 +18,7 @@ import { paymentRoutes, paymentWebhook } from './routes/payments';
 import { supplyRoutes } from './routes/supply';
 import { dispatchBoardRoutes } from './routes/dispatch-board';
 import { fieldRoutes } from './routes/field';
+import { trackingRoutes } from './routes/tracking';
 
 const problemResponse = (status: 404 | 413 | 500, code: string, title: string, instance: string) =>
   new Response(JSON.stringify(problem({ status, code, title, instance })), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -24,6 +26,20 @@ const problemResponse = (status: 404 | 413 | 500, code: string, title: string, i
 /** The LUGSY public API. Web, mobile and partner integrations are all clients of this service. */
 export function createApp(deps: ApiDeps): Hono {
   const app = new Hono();
+  // Browser apps on other origins (ADR 0027). Bearer tokens only, never cookies, so no credentials mode.
+  const origins = new Set(deps.corsOrigins ?? []);
+  if (origins.size > 0) {
+    app.use(
+      '*',
+      cors({
+        origin: (origin) => (origins.has(origin) ? origin : null),
+        allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        allowHeaders: ['authorization', 'content-type', 'idempotency-key', ORG_HEADER.toLowerCase(), 'x-request-id'],
+        exposeHeaders: ['retry-after', 'x-request-id'],
+        maxAge: 600,
+      }),
+    );
+  }
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => problemResponse(413, 'request.too_large', 'Request body over 1 MB', c.req.path) }));
   app.get('/health', (c) => c.json(deps.release ? { status: 'ok', release: deps.release } : { status: 'ok' }));
 
@@ -52,6 +68,7 @@ export function createApp(deps: ApiDeps): Hono {
   supplyRoutes(route, deps);
   dispatchBoardRoutes(route);
   fieldRoutes(route, deps);
+  trackingRoutes(route, deps);
   paymentWebhook(app, deps);
 
   app.notFound((c) => problemResponse(404, 'api.not_found', 'Not found', c.req.path));
