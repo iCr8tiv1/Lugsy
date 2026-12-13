@@ -31,7 +31,13 @@ const json = async <T,>(res: Response, schema: { parse: (v: unknown) => T }, sta
 };
 const codeOf = async (res: Response) => ProblemDetails.parse(await res.json()).code;
 const minutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+// The company's time zone is picked so it is mid-morning there whenever the suite runs: the jobs below
+// span from 90 minutes ago to 100 minutes ahead, and must all fall on the company's today.
+const zone = (() => {
+  const offset = ((10 - new Date().getUTCHours() + 36) % 24) - 12; // hours ahead of UTC, -12..11
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`; // Etc/GMT-5 is UTC+5
+})();
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
 let keys = 0;
 const key = () => `intel-key-${(keys += 1)}`;
 const refresh = async () => json(await send('POST', '/v1/intel/suggestions/refresh', 'owner', undefined, key()), RefreshedSuggestions);
@@ -65,7 +71,7 @@ beforeAll(async () => {
       { orgId: other, userId: ids.owner, roleKeys: ['owner'] },
     ],
   });
-  await owner.query("update core.organizations set time_zone = 'America/New_York' where id = $1", [org]);
+  await owner.query('update core.organizations set time_zone = $2 where id = $1', [org, zone]);
   const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
   const draft = await json(await send('POST', '/v1/service-studio/rule-sets', 'owner', { rules }, key()), RuleSetVersion, 201);
   await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', { version: draft.version }, key());
