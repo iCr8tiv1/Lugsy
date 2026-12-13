@@ -24,7 +24,7 @@ const problemResponse = (status: 404 | 413 | 500, code: string, title: string, i
 export function createApp(deps: ApiDeps): Hono {
   const app = new Hono();
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => problemResponse(413, 'request.too_large', 'Request body over 1 MB', c.req.path) }));
-  app.get('/health', (c) => c.json({ status: 'ok' }));
+  app.get('/health', (c) => c.json(deps.release ? { status: 'ok', release: deps.release } : { status: 'ok' }));
 
   const route = createRouter(app, deps);
 

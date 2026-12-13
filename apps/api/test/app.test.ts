@@ -15,6 +15,11 @@ describe('public endpoints', () => {
     expect(await (await app.request('/health')).json()).toEqual({ status: 'ok' });
   });
 
+  it('reports the running release on /health when it is known', async () => {
+    const { app: released } = makeTestApp({ release: 'c0170c960400' });
+    expect(await (await released.request('/health')).json()).toEqual({ status: 'ok', release: 'c0170c960400' });
+  });
+
   it('serves /v1/meta without sign-in, with a request id and rate-limit headers', async () => {
     const res = await app.request('/v1/meta');
     expect(res.status).toBe(200);

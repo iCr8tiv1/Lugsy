@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import pg from 'pg';
-import { createPgTenancy } from '@lugsy/core';
+import { createPgTenancy, pgPoolOptions } from '@lugsy/core';
 import { createJwtVerifier } from '@lugsy/identity';
 import { createApp } from './app';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
@@ -8,8 +8,22 @@ import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { loadConfig } from './config';
 import { createMemoryRateLimiter } from './rate-limit';
 
-const config = loadConfig(process.env);
-const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.DB_POOL_MAX });
+// A bad setting stops start-up with one readable line listing every problem, not a stack trace.
+const config = (() => {
+  try {
+    return loadConfig(process.env);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  }
+})();
+// The driver reads PGPASSWORD itself; hand it the trimmed value so a pasted line break cannot break sign-in.
+if (config.PGPASSWORD) process.env.PGPASSWORD = config.PGPASSWORD;
+const pool = new pg.Pool(
+  pgPoolOptions({ url: config.DATABASE_URL, max: config.DB_POOL_MAX, sslCa: config.DATABASE_SSL_CA, applicationName: 'lugsy-api' }),
+);
+// An idle client losing its connection (a database restart, a pooler recycle) must not crash the process.
+pool.on('error', (e) => console.error('[db] idle connection error:', e.message));
 
 const identity = config.AUTH_JWKS_URL
   ? createJwtVerifier({ issuer: config.AUTH_ISSUER, audience: config.AUTH_AUDIENCE, jwksUrl: config.AUTH_JWKS_URL })
@@ -34,10 +48,12 @@ const app = createApp({
   limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE, bookingsPerMinute: config.RATE_LIMIT_BOOKINGS_PER_MINUTE },
   trustProxy: config.TRUST_PROXY,
   now: () => Date.now(),
+  release: config.LUGSY_RELEASE,
 });
 
 const server = serve({ fetch: app.fetch, port: config.PORT });
-console.warn(`LUGSY API listening on :${config.PORT}`);
+const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0, 12)}` : '';
+console.warn(`LUGSY API listening on :${config.PORT} (${config.NODE_ENV}${release})`);
 
 const shutdown = () => {
   server.close(() => void pool.end().finally(() => process.exit(0)));

@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config';
+
+const db = 'postgres://lugsy_api.ref:pw@pooler.example.com:5432/postgres';
+const auth = {
+  AUTH_ISSUER: 'https://ref.supabase.co/auth/v1',
+  AUTH_JWKS_URL: 'https://ref.supabase.co/auth/v1/.well-known/jwks.json',
+};
+const staging = { ...auth, NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value' };
+const stripe = {
+  PAYMENTS_PROVIDER: 'stripe',
+  STRIPE_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'),
+  STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'),
+};
+
+describe('API configuration', () => {
+  it('runs locally with defaults and no TLS', () => {
+    const c = loadConfig({ DATABASE_URL: db, ...auth });
+    expect(c).toMatchObject({
+      NODE_ENV: 'development',
+      PORT: 8787,
+     
+      TRUST_PROXY: false,
+    });
+    expect(c.LUGSY_RELEASE).toBeUndefined();
+  });
+
+  it('refuses a deployment that talks to the database in plain text', () => {
+    expect(() => loadConfig({ DATABASE_URL: db, ...staging })).toThrow(
+      /DATABASE_URL: DATABASE_URL must use TLS/,
+    );
+    expect(
+      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, LUGSY_RELEASE: 'abc' }).LUGSY_RELEASE,
+    ).toBe('abc');
+  });
+
+  it('treats an empty CA as none and refuses one that is not a certificate', () => {
+    expect(loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, DATABASE_SSL_CA: '' }).DATABASE_SSL_CA).toBeUndefined();
+    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, DATABASE_SSL_CA: 'not a cert' })).toThrow(/must be a PEM certificate/);
+  });
+
+  it('stops a deployment with no database password before it connects, and trims the password', () => {
+    const noPassword = 'postgres://lugsy_api@db.example.com:5432/postgres?sslmode=no-verify';
+    expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging })).toThrow(/No database password/);
+    expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: '  \n' })).toThrow(/No database password/);
+    expect(loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: ' fixtureValue123\n' }).PGPASSWORD).toBe('fixtureValue123');
+    expect(loadConfig({ DATABASE_URL: noPassword, ...auth }).PGPASSWORD).toBeUndefined();
+  });
+
+  it('refuses the public test webhook secret on a deployment', () => {
+    const rest: Record<string, string> = { ...staging };
+    delete rest.TEST_PAYMENTS_WEBHOOK_SECRET;
+    expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...rest })).toThrow(
+      /needs its own TEST_PAYMENTS_WEBHOOK_SECRET/,
+    );
+  });
+
+  it('requires Stripe and a verified certificate in production', () => {
+    expect(() =>
+      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...auth, NODE_ENV: 'production' }),
+    ).toThrow(/test payments provider cannot run in production/);
+    expect(() =>
+      loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...auth, NODE_ENV: 'production', ...stripe }),
+    ).toThrow(/verify the database certificate/);
+    const pem = '-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----';
+    expect(
+      loadConfig({ DATABASE_URL: db, DATABASE_SSL_CA: pem, ...auth, NODE_ENV: 'production', ...stripe })
+        .PAYMENTS_PROVIDER,
+    ).toBe('stripe');
+  });
+});

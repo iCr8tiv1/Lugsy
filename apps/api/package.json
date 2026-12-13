@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
+    "build": "node ../../tools/bundle.mjs src/server.ts dist/main.mjs",
+    "start": "node --enable-source-maps dist/main.mjs",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
     "dev": "tsx watch src/server.ts",
     "test:db": "vitest run test/api.pg.test.ts"
