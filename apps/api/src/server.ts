@@ -4,6 +4,7 @@ import { createPgTenancy, pgPoolOptions } from '@lugsy/core';
 import { createJwtVerifier } from '@lugsy/identity';
 import { createApp } from './app';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
+import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { loadConfig } from './config';
 import { createMemoryRateLimiter } from './rate-limit';
@@ -39,11 +40,17 @@ try {
   process.exit(1);
 }
 
+const storage = storageFrom(config);
+const storageCheck = await probeStorage(storage);
+if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
+else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Photo uploads will fail until it is fixed.`);
+
 const app = createApp({
   identity,
   tenancy,
   payments: paymentsProviderFrom(config),
   distributors: distributorsFrom(config),
+  storage,
   rateLimiter: createMemoryRateLimiter(),
   limits: { ipPerMinute: config.RATE_LIMIT_IP_PER_MINUTE, userPerMinute: config.RATE_LIMIT_USER_PER_MINUTE, bookingsPerMinute: config.RATE_LIMIT_BOOKINGS_PER_MINUTE },
   trustProxy: config.TRUST_PROXY,

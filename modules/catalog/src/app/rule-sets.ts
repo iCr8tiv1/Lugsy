@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { RuleSet, type RuleSetVersion } from '@lugsy/contracts';
+import { RuleSet, type Checklist, type RuleSetVersion } from '@lugsy/contracts';
 import { emit, type Tx } from '@lugsy/core';
 
 /*
@@ -103,6 +103,16 @@ export async function getPublishedRuleSet(tx: Tx): Promise<{ id: string; number:
   );
   const r = rows[0];
   return r ? { id: r.id, number: r.number, rules: RuleSet.parse(r.rules) } : null;
+}
+
+/**
+ * The checklist frozen in a rule set version: what a job booked under it must record before it is
+ * installed. Null when the version has none (saved before checklists existed) or is not visible.
+ */
+export async function checklistForRuleSet(tx: Tx, ruleSetId: string): Promise<Checklist | null> {
+  const { rows } = await tx.query<{ rules: unknown }>('select rules from catalog.rule_versions where id = $1', [ruleSetId]);
+  const r = rows[0];
+  return r ? (RuleSet.parse(r.rules).checklist ?? null) : null;
 }
 
 /** The number of a price list version this organization can see, for explaining an old quote. */

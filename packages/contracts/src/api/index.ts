@@ -13,6 +13,7 @@ import {
   listStockLocations,
   listSupplierOrders,
   orderTiresForJob,
+  loadStock,
   receiveSupplierOrder,
   resolveException,
 } from './supply';
@@ -60,10 +61,20 @@ import {
   setBookingPage,
   updateTireOffer,
 } from './online-booking';
+import { completeMedia, createMedia, getChecklist, getTechDay, listMedia, recordProgress, recordStep, sendPings } from './field';
 import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateShift, updateVan } from './dispatch';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  completeMedia,
+  createMedia,
+  getChecklist,
+  getTechDay,
+  listMedia,
+  recordProgress,
+  recordStep,
+  sendPings,
+  loadStock,
   buildPlan,
   getBoard,
   getDispatchSettings,
@@ -167,3 +178,4 @@ export * from './online-booking';
 export * from './organizations';
 export * from './supply';
 export * from './dispatch-board';
+export * from './field';

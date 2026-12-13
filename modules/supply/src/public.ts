@@ -26,3 +26,4 @@ export {
   type CancelResult,
 } from './app/supply';
 export { deadlines, DistributorError, type DistributorPort, type Distributors } from './domain/gateway';
+export { loadStock, recordInstall, type LoadResult, type InstallResult } from './app/van-stock';

@@ -95,6 +95,13 @@ project is set up.
 | ------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------- |
 | `TEST_PAYMENTS_WEBHOOK_SECRET` | *secret*, 32+ random characters                      | Staging only (test payments). The built-in default is refused on any deployment |
 | `DATABASE_SSL_CA`              | the Supabase CA PEM                                  | Optional in staging, required in production                 |
+| `STORAGE_PROVIDER`             | `s3`                                                 | Job photos and signatures (ADR 0026). `memory` is refused on a deployment |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | set on each service as references to the bucket, e.g. `${{media.ENDPOINT}}` | Any S3-compatible bucket; staging uses a Railway bucket, so nobody copies its keys |
+| `S3_FORCE_PATH_STYLE`          | `false` for a Railway bucket (host-style addresses)  | Defaults to `true` (bucket in the path), which most other providers need |
+
+Each service references the bucket directly (`S3_ENDPOINT=${{media.ENDPOINT}}` and so on): Railway does not
+resolve a reference to a shared variable that is itself a reference, so those arrive empty. At start-up each
+service checks storage and logs `[storage] s3 storage reachable` or the reason it failed.
 
 ### `api`
 
@@ -118,7 +125,7 @@ project is set up.
 | `PAYMENTS_PROVIDER` | same as the API (refunds go to the processor that took the payment) |
 
 `PORT` is set by Railway and turns on the health server. Optional tuning: `DB_POOL_MAX` (5),
-`HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
+`PING_RETENTION_DAYS` (30, how long technicians' GPS trail is kept), `HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
 `apps/workers/src/config.ts`.
 
 The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it

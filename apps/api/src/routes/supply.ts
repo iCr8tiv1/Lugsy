@@ -12,6 +12,7 @@ import {
   listSupplierOrders,
   onHand,
   orderTiresForJob,
+  loadStock,
   receiveSupplierOrder,
 } from '@lugsy/supply';
 import type { ApiDeps } from '../deps';
@@ -92,6 +93,22 @@ export function supplyRoutes(route: ReturnType<typeof createRouter>, deps: ApiDe
         throw orderConflict(r.currentVersion);
       case 'unknown_lines':
         throw new ApiError(422, 'supply.not_on_order', 'Costs given for tires not on this order', r.productIds.join(', '));
+    }
+  });
+
+  route(endpoints.loadStock, async ({ body }, ctx) => {
+    const { tx, principal } = ctx.org();
+    const r = await loadStock(tx, body, principal.userId);
+    if (r.ok) return r.load;
+    switch (r.reason) {
+      case 'location_not_found':
+        throw new ApiError(404, 'supply.location_not_found', 'Stock location not found', 'Load between your hubs and vans.');
+      case 'job_not_found':
+        throw new ApiError(404, 'job.not_found', 'Job not found');
+      case 'unknown_barcode':
+        throw new ApiError(422, 'supply.unknown_barcode', 'No tire in the catalog has that barcode', `Barcode ${r.upc}.`);
+      case 'unknown_product':
+        throw new ApiError(422, 'supply.unknown_product', 'That tire is not in the catalog', undefined, [{ type: 'tire_product', id: r.productId }]);
     }
   });
 

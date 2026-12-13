@@ -42,6 +42,14 @@ export const ApiConfig = z
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
     STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
     STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    /** Where job photos and signatures are kept: s3 (any S3-compatible service) in deployments, memory locally. */
+    STORAGE_PROVIDER: z.enum(['memory', 's3']).default('memory'),
+    S3_ENDPOINT: z.url().optional(),
+    S3_REGION: z.string().min(1).default('auto'),
+    S3_BUCKET: z.string().min(1).optional(),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default(LOCAL_TEST_WEBHOOK_SECRET),
   })
   .refine((e) => e.PAYMENTS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
@@ -58,6 +66,13 @@ export const ApiConfig = z
     // blocked by the database's network bans; stop before connecting instead.
     if (isDeployed(e.NODE_ENV) && !e.PGPASSWORD && !urlHasPassword(e.DATABASE_URL)) {
       ctx.addIssue({ code: 'custom', path: ['PGPASSWORD'], message: 'No database password: set PGPASSWORD, or put the password in DATABASE_URL' });
+    }
+    if (e.STORAGE_PROVIDER === 's3' && !(e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY)) {
+      ctx.addIssue({ code: 'custom', path: ['STORAGE_PROVIDER'], message: 'STORAGE_PROVIDER=s3 needs S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY' });
+    }
+    // Memory storage forgets every photo on restart and its links cannot be opened: local development only.
+    if (isDeployed(e.NODE_ENV) && e.STORAGE_PROVIDER === 'memory') {
+      ctx.addIssue({ code: 'custom', path: ['STORAGE_PROVIDER'], message: 'A deployment keeps photos in S3-compatible storage: set STORAGE_PROVIDER=s3 and the S3_* settings' });
     }
     const tls = databaseTlsProblem(e.NODE_ENV, e.DATABASE_URL, e.DATABASE_SSL_CA);
     if (tls) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: tls });

@@ -49,7 +49,7 @@ type ShiftRow = {
   capabilities: { maxRimIn?: number } | null; home_lat: number | null; home_lng: number | null;
 };
 
-async function dayRange(tx: Tx, date: string): Promise<{ timeZone: string; from: number; to: number }> {
+export async function dayRange(tx: Tx, date: string): Promise<{ timeZone: string; from: number; to: number }> {
   const org = await organizationProfile(tx);
   const timeZone = org?.timeZone ?? 'UTC';
   return { timeZone, from: localMidnight(date, timeZone), to: localMidnight(nextDay(date), timeZone) };

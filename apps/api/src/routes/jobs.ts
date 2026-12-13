@@ -75,6 +75,8 @@ export function jobRoutes(route: ReturnType<typeof createRouter>): void {
         throw new ApiError(403, 'auth.permission_denied', 'Not allowed', `Requires the ${r.permission} permission.`);
       case 'not_assignee':
         throw new ApiError(403, 'job.not_assignee', 'Only the assigned technician can do this', 'Ask a dispatcher to reassign the job.');
+      case 'checklist_incomplete':
+        throw new ApiError(409, 'job.checklist_incomplete', 'The checklist is not finished', `Record these steps first: ${r.missing.join(', ')}. A manager can mark it installed with reason checklist_waived.`);
     }
   });
 

@@ -44,3 +44,4 @@ export {
   type SetSettingsResult,
   type BuildPlanOptions,
 } from './app/planning';
+export { recordPings, techDay, maintainPingPartitions, type PingOutcome } from './app/field';

@@ -13,6 +13,7 @@ import { assignTechnician, createShift } from '@lugsy/dispatch';
 import { createJob, getJob, transitionJob } from '@lugsy/jobs';
 import { applyProviderEvent, createPayment, listJobPayments, requestRefund, setProviderAccount } from '@lugsy/money';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
+import { memoryStorage } from '@lugsy/storage-adapter';
 import { createQuote, decideQuote } from '@lugsy/quote';
 import { buildConsumers } from '../src/consumers';
 import { relayOnce } from '../src/relay';
@@ -24,7 +25,7 @@ afterAll(() => owner.end());
 const tenancy = createPgTenancy(owner, { allowPrivilegedLogin: true });
 const db = createPgWorkerDb(owner, { allowPrivilegedLogin: true });
 const provider = createTestPaymentsProvider({ webhookSecret: 'whsec_workers_test_0001' });
-const consumers = buildConsumers({ payments: provider.provider, distributors: {} });
+const consumers = buildConsumers({ payments: provider.provider, distributors: {}, storage: memoryStorage() });
 const clock = { now: Date.now() };
 const options = { batchSize: 100, leaseSeconds: 60, maxAttempts: 3, now: () => clock.now, random: () => 0 };
 

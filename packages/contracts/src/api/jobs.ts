@@ -16,6 +16,8 @@ export const TimeWindow = z
 export const JobReasonCode = z.enum([
   'customer_request', 'customer_absent', 'wrong_tire', 'no_fit', 'lock_key_missing', 'wheel_damage',
   'weather', 'unsafe_site', 'van_breakdown', 'scheduling', 'other',
+  /** Marking a job installed without its checklist complete (managers only, e.g. the phone died on site). */
+  'checklist_waived',
 ]);
 
 export const JobLine = z.object({

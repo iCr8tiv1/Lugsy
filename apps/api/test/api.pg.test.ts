@@ -173,7 +173,8 @@ describe('customers through the API', () => {
 });
 
 describe('price lists and quotes through the API', () => {
-  const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
+  // This organization records no checklist on site (the field-work suite covers the standard one).
+  const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, checklist: { steps: [] } };
 
   it('publishes a price list, quotes with it, and accepts the quote once', async () => {
     const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', ids.fleet, { rules }, 'price-000001')).json());
@@ -373,7 +374,7 @@ describe('online booking', () => {
       organizations: [{ id: org, name: 'Echo Online Tires', kind: 'fleet_operator', planKey: 'fleet' }],
       memberships: [{ orgId: org, userId: ids.owner, roleKeys: ['owner'] }, { orgId: org, userId: ids.tech, roleKeys: ['technician'] }],
     });
-    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, quoteValidDays: 14 };
+    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, quoteValidDays: 14, checklist: { steps: [] } };
     const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', org, { rules }, 'ob-rules-01')).json());
     expect((await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', org, { version: draft.version }, 'ob-rules-02')).status).toBe(200);
     expect((await send('PUT', '/v1/payments/account', 'owner', org, { accountRef: 'acct_test_enabled' }, 'ob-acct-001')).status).toBe(200);
@@ -519,7 +520,7 @@ describe('online booking', () => {
     expect(await codeOf(await pub('POST', `${base}/bookings`, booking(1, { location: far, contact: { ...contact, phone: '+16175550155' } }), 'ob-book-040'))).toBe('booking.out_of_area');
 
     const created = CreatedOnlineBooking.parse(await (await pub('POST', `${base}/bookings`, booking(1, { contact: { ...contact, phone: '+16175550166' } }), 'ob-book-041')).json());
-    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 3900, taxBasisPoints: 700, quoteValidDays: 14 };
+    const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 3900, taxBasisPoints: 700, quoteValidDays: 14, checklist: { steps: [] } };
     const draft = RuleSetVersion.parse(await (await send('POST', '/v1/service-studio/rule-sets', 'owner', org, { rules }, 'ob-rules-03')).json());
     expect((await send('POST', `/v1/service-studio/rule-sets/${draft.id}/publish`, 'owner', org, { version: draft.version }, 'ob-rules-04')).status).toBe(200);
     payments.completeSetup(await setupRefOf(created.id), 'succeeded', clock.now);
