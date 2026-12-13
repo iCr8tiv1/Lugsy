@@ -696,7 +696,7 @@ function SizeHint() {
   const arc = 'M10 76 A400 400 0 0 1 310 76';
   return (
     <svg className="size-hint" viewBox="0 0 320 84" role="img" aria-label="The size is printed on the tire's sidewall, for example 225/65R17">
-      <path d={arc} fill="none" stroke="#112842" strokeWidth="30" strokeLinecap="round" />
+      <path d={arc} fill="none" stroke="var(--tire)" strokeWidth="30" strokeLinecap="round" />
       <path id="lugsy-sidewall" d="M10 80 A400 400 0 0 1 310 80" fill="none" />
       <text fontSize="10" fontWeight="600" letterSpacing="1.2" fill="#8b97a6" textAnchor="middle"><textPath href="#lugsy-sidewall" startOffset="17%">ALL SEASON</textPath></text>
       <text fontSize="14" fontWeight="700" letterSpacing="1" fill="#fff" textAnchor="middle"><textPath href="#lugsy-sidewall" startOffset="50%">225/65R17</textPath></text>

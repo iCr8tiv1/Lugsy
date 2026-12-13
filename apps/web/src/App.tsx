@@ -165,18 +165,19 @@ function Road({ progress }: { progress: number }) {
   const y = 60 - 104 * p * (1 - p);
   return (
     <svg className="road" viewBox="0 0 300 96" role="img" aria-label={`The van is ${Math.round(p * 100)}% of the way to you`}>
-      <path d="M28 60 Q150 8 272 60" fill="none" stroke="#E2E0D8" strokeWidth="10" strokeLinecap="round" />
-      <path d="M28 60 Q150 8 272 60" fill="none" stroke="#0750C6" strokeWidth="10" strokeLinecap="round" pathLength={1} strokeDasharray={`${p} 1`} />
+      <path d="M28 60 Q150 8 272 60" fill="none" stroke="var(--sunken)" strokeWidth="10" strokeLinecap="round" />
+      <path d="M28 60 Q150 8 272 60" fill="none" stroke="var(--blue)" strokeWidth="10" strokeLinecap="round" pathLength={1} strokeDasharray={`${p} 1`} />
       <g transform={`translate(272 60)`}>
-        <circle r="14" fill="#112842" />
-        <path d="M-6 2 0 -5 6 2 V7 H-6Z" fill="#fff" />
+        <circle r="14" fill="var(--ink)" />
+        <path d="M-6 2 0 -5 6 2 V7 H-6Z" fill="var(--canvas)" />
       </g>
+      {/* The van is the LUGSY hexagon (ADR 0034). */}
       <g transform={`translate(${x} ${y})`} className="van">
-        <circle r="15" fill="#0750C6" stroke="#fff" strokeWidth="3" />
+        <polygon points="-8.5,-15 8.5,-15 17,0 8.5,15 -8.5,15 -17,0" fill="var(--blue)" stroke="var(--surface)" strokeWidth="3" strokeLinejoin="round" />
         <path d="M-7 3 V-3 H2 L6 1 V3Z" fill="#fff" />
       </g>
-      <text x="28" y="90" fontSize="11" fill="#5B6068">Van</text>
-      <text x="272" y="90" fontSize="11" fill="#5B6068" textAnchor="end">You</text>
+      <text x="28" y="90" fontSize="11" fill="var(--ink-2)">Van</text>
+      <text x="272" y="90" fontSize="11" fill="var(--ink-2)" textAnchor="end">You</text>
     </svg>
   );
 }
