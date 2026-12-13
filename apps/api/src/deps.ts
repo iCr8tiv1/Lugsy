@@ -23,6 +23,8 @@ export interface ApiDeps {
   /** Browser apps on other origins allowed to call the API (exact origins). */
   corsOrigins?: readonly string[];
   now: () => number;
+  /** Checks behind /health/ready (database, storage): each answers true when it works. */
+  readiness?: Record<string, () => Promise<boolean>>;
   /** The build being run, reported by /health. */
   release?: string | undefined;
 }

@@ -221,3 +221,16 @@ export const clockOut = defineEndpoint({
   request: { params: ShiftParams, body: VersionRequest },
   response: { status: 200, body: Shift },
 });
+
+export const listTechnicians = defineEndpoint({
+  operationId: 'listTechnicians',
+  method: 'GET',
+  path: '/v1/technicians',
+  summary: 'Everyone who does field work, by name: for shifts and assignment',
+  tags: ['dispatch'],
+  permission: 'dispatch.view',
+  feature: null,
+  sideEffects: false,
+  request: {},
+  response: { status: 200, body: z.object({ items: z.array(z.object({ userId: id, name: z.string() })) }) },
+});

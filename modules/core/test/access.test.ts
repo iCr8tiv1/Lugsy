@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FEATURES, PERMISSIONS } from '@lugsy/contracts';
 import { authorize, planFromRow, STANDARD_PLANS, STANDARD_ROLES, type Principal } from '../src/public';
 
-const principal = (permissions: string[], planKey = 'solo'): Principal => ({
+const principal = (permissions: string[], planKey = 'solo', flags: string[] = []): Principal => ({
   userId: '0190a000-0000-7000-8000-000000000001',
   orgId: '0190a000-0000-7000-8000-000000000002',
   orgKind: 'solo_operator',
@@ -10,9 +10,18 @@ const principal = (permissions: string[], planKey = 'solo'): Principal => ({
   roleKeys: ['x'],
   permissions: new Set(permissions),
   plan: planFromRow(planKey, STANDARD_PLANS.find((p) => p.key === planKey)?.entitlements),
+  flags: new Set(flags),
 });
 
 describe('authorize', () => {
+  it('refuses an endpoint whose feature flag is off for the organization, after permission and plan', () => {
+    expect(authorize(principal(['intel.read']), 'intel.read', null, 'intel_suggestions')).toMatchObject({ code: 'flag.off', status: 403 });
+    expect(authorize(principal(['intel.read'], 'solo', ['intel_suggestions']), 'intel.read', null, 'intel_suggestions')).toBeNull();
+    // Permission is checked first, so a flag never tells an outsider more than "not allowed".
+    expect(authorize(principal([], 'solo', ['intel_suggestions']), 'intel.read', null, 'intel_suggestions')).toMatchObject({ code: 'auth.permission_denied' });
+  });
+
+
   it('allows a member with the permission on a plan with the feature', () => {
     expect(authorize(principal(['pricing.preview']), 'pricing.preview', 'service_studio')).toBeNull();
   });

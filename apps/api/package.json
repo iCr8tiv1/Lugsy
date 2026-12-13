@@ -23,6 +23,7 @@
     "@lugsy/jobs": "workspace:*",
     "@lugsy/messages": "workspace:*",
     "@lugsy/money": "workspace:*",
+    "@lugsy/observability": "workspace:*",
     "@lugsy/payments-adapter": "workspace:*",
     "@lugsy/quote": "workspace:*",
     "@lugsy/storage-adapter": "workspace:*",

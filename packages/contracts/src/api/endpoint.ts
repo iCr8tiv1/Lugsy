@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { EndpointPermission, Feature } from '../access';
+import type { EndpointPermission, Feature, Flag } from '../access';
 
 /**
  * One API operation, defined once. The API validates against it, OpenAPI is generated from it,
@@ -19,10 +19,12 @@ export interface EndpointDef<
   path: `/${string}`;
   summary: string;
   tags: readonly string[];
-  /** 'public', 'authenticated', or the permission a member of the selected organization needs. */
+  /** 'public', 'authenticated', 'member' (any member of the selected organization), or the permission a member needs. */
   permission: EndpointPermission;
   /** Plan feature the selected organization must have switched on, or null when every plan has it. */
   feature: Feature | null;
+  /** Feature flag the selected organization must have on (ADR 0029). Off answers 403 flag.off. */
+  flag?: Flag | undefined;
   /** True when the call changes state; such calls require an Idempotency-Key header. */
   sideEffects: boolean;
   request: { params?: P; query?: Q; body?: B };

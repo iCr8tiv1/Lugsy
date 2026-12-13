@@ -1,4 +1,5 @@
 import { endpoints } from '@lugsy/contracts';
+import { membersWithPermission } from '@lugsy/core';
 import { cancelShift, clock, createShift, createVan, listShifts, listVans, updateShift, updateVan, type ClockResult } from '@lugsy/dispatch';
 import { ApiError } from '../errors';
 import type { createRouter } from '../router';
@@ -26,6 +27,8 @@ function clocked(r: ClockResult) {
 /** Vans and shifts. */
 export function dispatchRoutes(route: ReturnType<typeof createRouter>): void {
   route(endpoints.listVans, async (_input, ctx) => ({ items: await listVans(ctx.org().tx) }));
+  // Field workers by name for dispatchers, who do not manage members and so cannot list them all.
+  route(endpoints.listTechnicians, async (_input, ctx) => ({ items: await membersWithPermission(ctx.org().tx, 'jobs.work') }));
   route(endpoints.createVan, ({ body }, ctx) => createVan(ctx.org().tx, body));
   route(endpoints.updateVan, async ({ params, body }, ctx) => {
     const r = await updateVan(ctx.org().tx, params.vanId, body);

@@ -1,3 +1,5 @@
+// Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
+import { telemetry } from './instrument';
 import { serve } from '@hono/node-server';
 import pg from 'pg';
 import { createPgTenancy, pgPoolOptions } from '@lugsy/core';
@@ -57,6 +59,10 @@ const app = createApp({
   corsOrigins: config.CORS_ORIGINS,
   now: () => Date.now(),
   release: config.LUGSY_RELEASE,
+  readiness: {
+    database: async () => (await pool.query('select 1 as ok')).rows.length === 1,
+    storage: async () => (await probeStorage(storage)).ok,
+  },
 });
 
 const server = serve({ fetch: app.fetch, port: config.PORT });
@@ -64,7 +70,7 @@ const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0
 console.warn(`LUGSY API listening on :${config.PORT} (${config.NODE_ENV}${release})`);
 
 const shutdown = () => {
-  server.close(() => void pool.end().finally(() => process.exit(0)));
+  server.close(() => void Promise.allSettled([pool.end(), telemetry.shutdown()]).finally(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();
 };
 process.on('SIGTERM', shutdown);

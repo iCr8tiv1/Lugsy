@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
-import { endpoints, ORG_HEADER, problem } from '@lugsy/contracts';
+import { endpoints, FEATURES, FLAGS, ORG_HEADER, PERMISSIONS, problem } from '@lugsy/contracts';
 import { ORGANIZATION_KINDS } from '@lugsy/core';
 import { previewRuleSet } from '@lugsy/catalog';
 import type { ApiDeps } from './deps';
@@ -42,10 +42,36 @@ export function createApp(deps: ApiDeps): Hono {
   }
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => problemResponse(413, 'request.too_large', 'Request body over 1 MB', c.req.path) }));
   app.get('/health', (c) => c.json(deps.release ? { status: 'ok', release: deps.release } : { status: 'ok' }));
+  // Deeper than /health: whether the API can do its work. For monitors and dashboards, not the host's
+  // restart check, so a database outage does not restart a healthy process (ADR 0029).
+  app.get('/health/ready', async (c) => {
+    const checks = Object.entries(deps.readiness ?? {});
+    const results = await Promise.all(
+      checks.map(async ([name, check]) => {
+        const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3_000).unref?.());
+        const ok = await Promise.race([check().catch(() => false), timeout]);
+        return [name, ok ? 'ok' : 'down'] as const;
+      }),
+    );
+    const ready = results.every(([, r]) => r === 'ok');
+    return c.json({ status: ready ? 'ready' : 'unavailable', checks: Object.fromEntries(results), ...(deps.release ? { release: deps.release } : {}) }, ready ? 200 : 503);
+  });
 
   const route = createRouter(app, deps);
 
   route(endpoints.getMeta, () => ({ api: 'lugsy' as const, version: 'v1' as const, organizationKinds: [...ORGANIZATION_KINDS] }));
+
+  route(endpoints.getMyAccess, (_input, ctx) => {
+    const { principal } = ctx.org();
+    const known = <T extends string>(words: readonly T[], held: Iterable<string>) => [...held].filter((w): w is T => (words as readonly string[]).includes(w)).sort();
+    return {
+      orgId: principal.orgId,
+      roles: [...principal.roleKeys],
+      permissions: known(PERMISSIONS, principal.permissions),
+      features: known(FEATURES, principal.plan.features),
+      flags: known(FLAGS, principal.flags),
+    };
+  });
 
   route(endpoints.getMe, async (_input, ctx) => {
     const scope = ctx.user();

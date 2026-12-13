@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createClient, LugsyApiError } from '@lugsy/sdk';
 import { fetchUploader } from '@lugsy/field-client';
-import type { AuthClient } from './auth/auth';
-import { AuthError } from './auth/auth';
-import { supabaseAuth } from './auth/supabase';
+import { AuthError, supabaseAuth, type AuthClient } from '@lugsy/identity/browser';
 import { SessionContext, Toasts } from './components/ui';
 import { createDemoServer } from './data/demo-server';
 import { FieldSession } from './data/session';

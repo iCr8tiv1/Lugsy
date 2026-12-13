@@ -1,3 +1,5 @@
+// Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
+import { telemetry } from './instrument';
 import pg from 'pg';
 import { createPgWorkerDb, pgPoolOptions } from '@lugsy/core';
 import { loadConfig } from './config';
@@ -130,7 +132,7 @@ const shutdown = () => {
   stop.abort();
   health?.close();
   void Promise.all([relay, retention, deadlinesLoop, watch])
-    .then(() => pool.end())
+    .then(() => Promise.allSettled([pool.end(), telemetry.shutdown()]))
     .finally(() => process.exit(0));
   setTimeout(() => process.exit(1), 15_000).unref();
 };

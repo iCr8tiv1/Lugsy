@@ -1,5 +1,5 @@
 import { getMeta } from './meta';
-import { getMe } from './me';
+import { getMe, getMyAccess } from './me';
 import { buildPlan, getBoard, getDispatchSettings, setDispatchSettings } from './dispatch-board';
 import {
   cancelSupplierOrder,
@@ -64,10 +64,12 @@ import {
 import { completeMedia, createMedia, getChecklist, getTechDay, listMedia, recordProgress, recordStep, sendPings } from './field';
 import { getTracking } from './tracking';
 import { listJobMessages } from './messages';
-import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateShift, updateVan } from './dispatch';
+import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listTechnicians, listVans, updateShift, updateVan } from './dispatch';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  listTechnicians,
+  getMyAccess,
   getTracking,
   listJobMessages,
   completeMedia,

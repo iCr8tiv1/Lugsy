@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChecklistItem } from '@lugsy/contracts';
+import type { ChecklistItem, MEASURE_UNITS } from '@lugsy/contracts';
 import { Sheet } from './ui';
 
-const UNIT: Record<string, string> = { ft_lb: 'ft-lb', psi: 'psi', mm: 'mm', in: 'in', n_m: 'N·m', kpa: 'kPa', '32nds': '/32"' };
-export const unitLabel = (u: string | null) => (u ? (UNIT[u] ?? u.replace('_', ' ')) : '');
+// The labels for every unit in the contracts' MEASURE_UNITS.
+const UNIT: Record<(typeof MEASURE_UNITS)[number], string> = { ft_lb: 'ft-lb', nm: 'N·m', psi: 'psi', kpa: 'kPa', mm: 'mm', in32: '/32"' };
+export const unitLabel = (u: string | null) => (u ? (UNIT[u as keyof typeof UNIT] ?? u.replace('_', ' ')) : '');
 
 /** Enter a measured value. Checks the allowed range before it is saved. */
 export function MeasureSheet({ item, onSave, onClose }: { item: ChecklistItem; onSave: (value: number) => Promise<{ ok: true } | { ok: false; message: string }>; onClose: () => void }) {

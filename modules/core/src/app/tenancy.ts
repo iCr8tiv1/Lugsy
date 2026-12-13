@@ -19,6 +19,8 @@ export interface MembershipSummary {
   planKey: string;
   timeZone: string;
   currency: string;
+  /** Feature flags on for the organization (ADR 0029). */
+  flags: string[];
 }
 
 /** A user-only context: no organization selected. Sees the user's own profile and memberships, nothing else. */

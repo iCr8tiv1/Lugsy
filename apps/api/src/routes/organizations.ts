@@ -1,4 +1,4 @@
-import { endpoints, type MyOrganization } from '@lugsy/contracts';
+import { endpoints, FLAGS, type Flag, type MyOrganization } from '@lugsy/contracts';
 import {
   answerInvitation,
   createInvitation,
@@ -24,6 +24,8 @@ export const toMyOrganization = (o: MembershipSummary): MyOrganization => ({
   planKey: o.planKey,
   timeZone: o.timeZone,
   currency: o.currency,
+  // Only flags this build knows; a flag added in the database before the code ships is left out.
+  flags: o.flags.filter((f): f is Flag => (FLAGS as readonly string[]).includes(f)),
 });
 
 const beyondYourRoles = () =>
