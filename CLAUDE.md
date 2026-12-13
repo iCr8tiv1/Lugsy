@@ -68,6 +68,12 @@ plan feature, rate limits and idempotency before the handler runs. Org handlers 
 principal and the request's transaction; throw `ApiError` for expected failures. Tests use
 `@lugsy/core/testing` (in-memory tenancy that passes the same contract suite as Postgres).
 
+## Writing a screen
+
+Style with `@lugsy/design` tokens (`var(--surface)`, `var(--blue)`, …), never raw colour values, so every
+screen works in light and dark (ADR 0034). Use a skeleton, not a spinner, where the layout is known. A console
+screen is addressable by hash (`#jobs/<id>`) and its main actions belong in the command bar.
+
 ## Reacting to events
 
 Write a consumer with `defineConsumer` (apps/workers), list it in `apps/workers/src/consumers.ts`, and do

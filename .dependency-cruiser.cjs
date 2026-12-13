@@ -66,6 +66,13 @@ module.exports = {
       from: { path: '^packages/' },
       to: { path: '^modules/' },
     },
+    {
+      name: 'design-is-for-apps',
+      comment: 'The design package (tokens, theme) is presentation only: only apps import it (ADR 0034).',
+      severity: 'error',
+      from: { path: '^(modules|engines|adapters|packages)/', pathNot: '^packages/design/' },
+      to: { path: '^packages/design/' },
+    },
     { name: 'no-circular', severity: 'error', from: {}, to: { circular: true } },
   ],
   options: {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Me, MyOrganization } from '@lugsy/contracts';
 import { AuthError, supabaseAuth, type AuthClient } from '@lugsy/identity/browser';
 import { createClient, type LugsyClient } from '@lugsy/sdk';
@@ -108,6 +108,22 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
   }, [org]);
   // Moving to another section closes the phone drawer.
   useEffect(() => setDrawer(false), [route.screen]);
+  // The phone drawer behaves like a dialog: focus goes in when it opens, Esc closes it, and focus returns
+  // to the menu button. When closed it is visibility: hidden, so its links are out of the tab order.
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (drawer) {
+      wasOpen.current = true;
+      sidebar.current?.querySelector<HTMLElement>('a[aria-current], a, button')?.focus();
+      const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false); };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }
+    if (wasOpen.current) { wasOpen.current = false; menuBtn.current?.focus(); }
+    return undefined;
+  }, [drawer]);
 
   const permissions = new Set<string>(access.data?.permissions ?? []);
   const allowed = SCREENS.filter((s) => permissions.has(s.permission));
@@ -141,7 +157,7 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
     <Ctx.Provider value={ctx}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
       <div className={`shell${drawer ? ' drawer-open' : ''}`}>
-        <aside className="sidebar" aria-label="Console">
+        <aside className="sidebar" aria-label="Console" ref={sidebar}>
           <div className="side-brand"><Mark /><b>LUGSY</b></div>
           {orgs.length > 1 ? (
             <label className="org-pick"><span className="sr">Company</span><select value={org.id} onChange={(e) => setOrgId(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
@@ -162,7 +178,7 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
         <div className="drawer-scrim" onClick={() => setDrawer(false)} aria-hidden="true" />
         <div className="workspace">
           <header className="topbar">
-            <button className="btn icon ghost menu-btn" onClick={() => setDrawer(true)} aria-label="Open menu"><IconMenu /></button>
+            <button ref={menuBtn} className="btn icon ghost menu-btn" onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer}><IconMenu /></button>
             <span className="top-title">{current?.label}</span>
             <button className="search-btn" onClick={() => setBar(true)} aria-label="Search and jump (command bar)">
               <IconSearch /><span>Search or jump to…</span><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
