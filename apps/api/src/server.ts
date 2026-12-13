@@ -17,6 +17,8 @@ const config = (() => {
     process.exit(1);
   }
 })();
+// The driver reads PGPASSWORD itself; hand it the trimmed value so a pasted line break cannot break sign-in.
+if (config.PGPASSWORD) process.env.PGPASSWORD = config.PGPASSWORD;
 const pool = new pg.Pool(
   pgPoolOptions({ url: config.DATABASE_URL, max: config.DB_POOL_MAX, sslCa: config.DATABASE_SSL_CA, applicationName: 'lugsy-api' }),
 );

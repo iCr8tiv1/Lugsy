@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { databaseTlsProblem, isDeployed, readCaSetting } from '@lugsy/core';
+import { databaseTlsProblem, isDeployed, readCaSetting, readPasswordSetting, urlHasPassword } from '@lugsy/core';
 
 const LOCAL_TEST_WEBHOOK_SECRET = 'whsec_local_development_only';
 
@@ -11,6 +11,8 @@ export const ApiConfig = z
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     /** PEM of the database server's CA; when set its certificate is checked. Literal \n escapes are fine. */
+    /** The database password when it is kept out of DATABASE_URL (the driver reads PGPASSWORD); trimmed. */
+    PGPASSWORD: z.string().optional().transform(readPasswordSetting),
     DATABASE_SSL_CA: z
       .string()
       .optional()
@@ -52,6 +54,11 @@ export const ApiConfig = z
     message: 'Set exactly one of AUTH_JWKS_URL or AUTH_JWT_SECRET',
   })
   .superRefine((e, ctx) => {
+    // A deployment with no password would only fail authentication, and repeated failures get the host
+    // blocked by the database's network bans; stop before connecting instead.
+    if (isDeployed(e.NODE_ENV) && !e.PGPASSWORD && !urlHasPassword(e.DATABASE_URL)) {
+      ctx.addIssue({ code: 'custom', path: ['PGPASSWORD'], message: 'No database password: set PGPASSWORD, or put the password in DATABASE_URL' });
+    }
     const tls = databaseTlsProblem(e.NODE_ENV, e.DATABASE_URL, e.DATABASE_SSL_CA);
     if (tls) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: tls });
     // The default secret is public (it is in the source), so anyone could sign test webhooks on a deployment.

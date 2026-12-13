@@ -22,6 +22,8 @@ const config = (() => {
 })();
 // Throws on a production start with the test provider or missing Stripe keys, before anything runs.
 const consumers = buildConsumers({ payments: paymentsProviderFrom(config), distributors: distributorsFrom(config) });
+// The driver reads PGPASSWORD itself; hand it the trimmed value so a pasted line break cannot break sign-in.
+if (config.PGPASSWORD) process.env.PGPASSWORD = config.PGPASSWORD;
 const pool = new pg.Pool(
   pgPoolOptions({ url: config.DATABASE_URL, max: config.DB_POOL_MAX, sslCa: config.DATABASE_SSL_CA, applicationName: 'lugsy-workers' }),
 );

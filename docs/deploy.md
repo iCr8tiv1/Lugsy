@@ -48,15 +48,27 @@ postgresql://lugsy_api.<project-ref>:<password>@<pooler-host>:5432/postgres?sslm
 
 Percent-encode any `@ : / ? #` in a password.
 
-**Or connect directly** to `db.<project-ref>.supabase.co:5432` with the plain role name (`lugsy_api`), and
-turn on outbound IPv6 for the Railway service, since Supabase's direct address is IPv6-only. Staging does
-this. It keeps each password in a shared variable that the URL references, so nobody builds the URL by hand:
+**Or connect directly** to `db.<project-ref>.supabase.co:5432` with the plain role name (`lugsy_api`). Turn on
+outbound IPv6 for the Railway service, since Supabase's direct address is IPv6-only. Staging does this. Keep the
+password out of the URL in `PGPASSWORD`, which the driver reads; spaces and line breaks around it are trimmed.
 
 ```
-postgresql://lugsy_api:${{shared.LUGSY_API_DB_PASSWORD}}@db.<project-ref>.supabase.co:5432/postgres?sslmode=no-verify
+DATABASE_URL=postgresql://lugsy_api@db.<project-ref>.supabase.co:5432/postgres?sslmode=no-verify
+PGPASSWORD=${{shared.LUGSY_DB_PASSWORD}}
 ```
 
-Use letters and digits only for passwords inserted this way: the reference is not percent-encoded.
+Staging uses one password, `LUGSY_DB_PASSWORD`, for both logins: a person enters it once in Railway and
+once in this statement (which trims it the same way). Production gives each login its own password.
+
+```sql
+do $$ declare p text := btrim('<the same password>', E' \t\r\n'); begin
+  execute format('alter role lugsy_api password %L', p);
+  execute format('alter role lugsy_workers password %L', p);
+end $$;
+```
+
+A deployment with no password stops at start-up instead of connecting. Repeated failed logins get the host
+blocked under Supabase's Network Bans, which a person then has to clear in Database settings.
 
 Each login carries its own limits (migrations 0005 and 0009), so they hold through any pooler. For
 `lugsy_api`, a statement stops after 15 s, a lock wait after 5 s, and an idle open transaction after 30 s.

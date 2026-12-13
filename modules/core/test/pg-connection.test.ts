@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting } from '../src/public';
+import { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting, readPasswordSetting, urlHasPassword } from '../src/public';
 
 const PEM = '-----BEGIN CERTIFICATE-----\nMIIfixture\n-----END CERTIFICATE-----';
 const base = 'postgres://lugsy_api.ref:pw@pooler.example.com:5432/postgres';
@@ -32,6 +32,15 @@ describe('database TLS', () => {
     );
     expect(databaseTlsProblem('production', base, PEM)).toBeNull();
     expect(databaseTlsProblem('staging', 'postgres://u:pw@host:99999/db')).toMatch(/percent-encode/);
+  });
+
+  it('trims a password setting and finds a password in the URL', () => {
+    expect(readPasswordSetting('  s3cretValue\n')).toBe('s3cretValue');
+    expect(readPasswordSetting(' \n ')).toBeUndefined();
+    expect(readPasswordSetting(undefined)).toBeUndefined();
+    expect(urlHasPassword(base)).toBe(true);
+    expect(urlHasPassword('postgres://lugsy_api@db.example.com:5432/postgres')).toBe(false);
+    expect(urlHasPassword('not a url')).toBe(false);
   });
 
   it('reads a CA setting: blank is none, a PEM is used, anything else is refused', () => {

@@ -39,6 +39,14 @@ describe('API configuration', () => {
     expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, DATABASE_SSL_CA: 'not a cert' })).toThrow(/must be a PEM certificate/);
   });
 
+  it('stops a deployment with no database password before it connects, and trims the password', () => {
+    const noPassword = 'postgres://lugsy_api@db.example.com:5432/postgres?sslmode=no-verify';
+    expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging })).toThrow(/No database password/);
+    expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: '  \n' })).toThrow(/No database password/);
+    expect(loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: ' fixtureValue123\n' }).PGPASSWORD).toBe('fixtureValue123');
+    expect(loadConfig({ DATABASE_URL: noPassword, ...auth }).PGPASSWORD).toBeUndefined();
+  });
+
   it('refuses the public test webhook secret on a deployment', () => {
     const rest: Record<string, string> = { ...staging };
     delete rest.TEST_PAYMENTS_WEBHOOK_SECRET;

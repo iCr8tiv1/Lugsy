@@ -73,6 +73,13 @@ describe('worker configuration', () => {
     expect(c.PORT).toBe(8080);
   });
 
+  it('stops a deployment with no database password before it connects', () => {
+    const noPassword = 'postgres://lugsy_workers@db.example.com:5432/postgres?sslmode=no-verify';
+    const staging = { NODE_ENV: 'staging', TEST_PAYMENTS_WEBHOOK_SECRET: 'whsec_staging_fixture_value' };
+    expect(() => loadConfig({ DATABASE_URL: noPassword, ...staging })).toThrow(/No database password/);
+    expect(loadConfig({ DATABASE_URL: noPassword, ...staging, PGPASSWORD: 'fixtureValue123 ' }).PGPASSWORD).toBe('fixtureValue123');
+  });
+
   it('requires a verified certificate in production', () => {
     const stripe = {
       PAYMENTS_PROVIDER: 'stripe',

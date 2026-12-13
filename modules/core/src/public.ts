@@ -27,7 +27,7 @@ export { lockFor } from './app/locks';
 export { organizationProfile, type OrganizationProfile } from './app/organization-profile';
 export { inServiceArea } from './app/zones';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';
-export { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting, type DatabaseTls, type PgConnectionOptions, type PgPoolOptions } from './infra/pg-connection';
+export { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting, readPasswordSetting, urlHasPassword, type DatabaseTls, type PgConnectionOptions, type PgPoolOptions } from './infra/pg-connection';
 export { createPgWorkerDb, type WorkerDb, type ClaimedEvent, type PurgeResult, type Backlog } from './infra/pg-worker';
 export {
   createOrganization,

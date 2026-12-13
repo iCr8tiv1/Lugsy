@@ -88,6 +88,21 @@ export function readCaSetting(value: string | undefined): { ok: true; pem: strin
   return pem.includes('-----BEGIN CERTIFICATE-----') ? { ok: true, pem } : { ok: false };
 }
 
+/** Reads a password setting: surrounding spaces and line breaks (a common paste slip) are dropped; blank means none. */
+export function readPasswordSetting(value: string | undefined): string | undefined {
+  const password = value?.trim();
+  return password ? password : undefined;
+}
+
+/** Whether the connection string carries its own password (false for an unparseable URL). */
+export function urlHasPassword(url: string): boolean {
+  try {
+    return new URL(url).password !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** Deployments other than local development and tests. */
 export function isDeployed(nodeEnv: string): boolean {
   return nodeEnv !== 'development' && nodeEnv !== 'test';
