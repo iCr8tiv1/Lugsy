@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expireAbandonedBookings, orgsWithAbandonedBookings } from '@lugsy/booking';
 import { maintainPingPartitions, orgsWithUpcomingShifts, planTomorrowIfDue } from '@lugsy/dispatch';
 import { flagLateOrders, orgsWithLateOrders } from '@lugsy/supply';
-import type { WorkerDb } from '@lugsy/core';
+import { refreshSuggestions } from '@lugsy/intel';
+import { orgsWithFlag, type WorkerDb } from '@lugsy/core';
 
 /**
  * Expires online bookings abandoned for a day, organization by organization, so the contact details
@@ -50,4 +51,24 @@ export async function sweepPlanning(db: WorkerDb, onError: (orgId: string, e: un
     }
   }
   return built;
+}
+
+/**
+ * Runs Intelligence v0's rules for every organization with the intel_suggestions flag on (ADR 0029).
+ * One organization's failure does not stop the others. Returns the totals.
+ */
+export async function sweepSuggestions(db: WorkerDb, now: () => Date = () => new Date(), onError: (orgId: string, e: unknown) => void = () => undefined): Promise<{ created: number; updated: number; expired: number }> {
+  const orgs = await db.sweep((tx) => orgsWithFlag(tx, 'intel_suggestions'));
+  const total = { created: 0, updated: 0, expired: 0 };
+  for (const orgId of orgs) {
+    try {
+      const r = await db.inOrg(orgId, randomUUID(), (tx) => refreshSuggestions(tx, now()));
+      total.created += r.created;
+      total.updated += r.updated;
+      total.expired += r.expired;
+    } catch (e) {
+      onError(orgId, e);
+    }
+  }
+  return total;
 }

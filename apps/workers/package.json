@@ -17,6 +17,7 @@
     "@lugsy/core": "workspace:*",
     "@lugsy/dispatch": "workspace:*",
     "@lugsy/distributors-adapter": "workspace:*",
+    "@lugsy/intel": "workspace:*",
     "@lugsy/jobs": "workspace:*",
     "@lugsy/messages": "workspace:*",
     "@lugsy/messaging-adapter": "workspace:*",

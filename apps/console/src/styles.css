@@ -102,3 +102,12 @@ dl.facts dd { margin: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 720px) { .page { padding: 16px; } .top { padding: 12px 16px; } th, td { padding: 10px 12px; } }
+
+/* Intelligence v0 suggestions */
+.suggestions { display: grid; gap: 10px; }
+.suggestion { border-left: 3px solid var(--warn); }
+.suggestion .row { flex-wrap: wrap; gap: 8px; }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.small { padding: 0 10px; font-size: 13px; height: 30px; }
+.reasons .btn { white-space: normal; height: auto; min-height: 30px; padding: 5px 10px; text-align: left; }
+.suggestion.reorder { border-left-color: var(--blue); }

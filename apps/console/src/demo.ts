@@ -1,4 +1,4 @@
-import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion } from '@lugsy/contracts';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 
 /*
@@ -326,3 +326,40 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
 
 /** Handlers other parts of the demo add (Intelligence v0's suggestions). */
 export const extraHandlers: Record<string, (i: { params?: Record<string, string>; query?: Record<string, unknown>; body?: Record<string, unknown> }, s: { jobs: Array<Job & { exceptions: string[] }>; techs: Array<{ userId: string; name: string }>; at: (h: number, m?: number, d?: number) => string }) => unknown> = {};
+
+// Intelligence v0 in the demo: two jobs likely late (one from the van's position, one knock-on) and two
+// tires running low. Decisions remove them; "Check now" finds nothing new.
+{
+  type Input = Parameters<(typeof extraHandlers)[string]>[0];
+  type State = Parameters<(typeof extraHandlers)[string]>[1];
+  let items: Suggestion[] | null = null;
+  const make = (s: State): Suggestion[] => {
+    const active = s.jobs.filter((j) => j.status === 'en_route' || j.status === 'assigned').sort((a, b) => Date.parse(a.window.start) - Date.parse(b.window.start));
+    const first = active.find((j) => j.status === 'en_route') ?? active[0];
+    const second = first ? active.find((j) => j.assignedUserId === first.assignedUserId && Date.parse(j.window.start) > Date.parse(first.window.start)) : undefined;
+    const base = { model: 'rules', modelVersion: 'intel-rules-1', createdAt: s.at(9, 40), updatedAt: s.at(9, 40), decidedAt: null, decidedBy: null, reason: null, version: 1, status: 'proposed' as const };
+    const late = (j: Job, minutesLate: number, basis: 'live' | 'projected', n: number): Suggestion => ({
+      ...base, id: `0190f3c4-0000-7000-8000-0000000009${String(n).padStart(2, '0')}`, kind: 'late_risk',
+      detail: { kind: 'late_risk', jobId: j.id, technicianUserId: j.assignedUserId!, projectedArrival: new Date(Date.parse(j.window.end) + minutesLate * 60_000).toISOString(), windowEnd: j.window.end, minutesLate, basis },
+    });
+    const out: Suggestion[] = [];
+    if (second) out.push(late(second, 35, 'projected', 1));
+    if (first) out.push(late(first, 20, 'live', 2));
+    out.push(
+      { ...base, id: '0190f3c4-0000-7000-8000-000000000903', kind: 'reorder', detail: { kind: 'reorder', productId: '0190f3c4-0000-7000-8000-000000000a01', description: 'Michelin Defender2 225/65R17', freeOnHand: 3, onOrder: 0, usedFromStock: 16, perWeek: 4, daysOfCover: 5.2, quantity: 10 } },
+      { ...base, id: '0190f3c4-0000-7000-8000-000000000904', kind: 'reorder', detail: { kind: 'reorder', productId: '0190f3c4-0000-7000-8000-000000000a02', description: 'Goodyear Wrangler 265/70R17', freeOnHand: 2, onOrder: 0, usedFromStock: 10, perWeek: 2.5, daysOfCover: 5.6, quantity: 6 } },
+    );
+    return out;
+  };
+  const all = (s: State) => (items ??= make(s));
+  extraHandlers.listSuggestions = (i: Input, s: State) => ({ items: all(s).filter((x) => x.status === (i.query?.status ?? 'proposed')) });
+  extraHandlers.refreshSuggestions = (_i: Input, s: State) => (all(s), { created: 0, updated: 0, expired: 0 });
+  extraHandlers.decideSuggestion = (i: Input, s: State) => {
+    const x = all(s).find((y) => y.id === i.params?.suggestionId);
+    if (!x) throw fail(404, 'suggestion.not_found', 'Suggestion not found');
+    if (x.status !== 'proposed') throw fail(409, 'suggestion.already_decided', 'Someone already decided this suggestion');
+    if (x.version !== i.body?.version) throw fail(409, 'suggestion.version_conflict', 'This suggestion changed since you read it');
+    Object.assign(x, { status: i.body?.decision === 'accept' ? 'accepted' : 'rejected', decidedAt: new Date().toISOString(), decidedBy: ME, reason: (i.body?.reason as string | undefined) ?? null, version: x.version + 1 });
+    return x;
+  };
+}

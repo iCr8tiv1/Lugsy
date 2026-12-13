@@ -1,3 +1,4 @@
+import { decideSuggestion, listSuggestions, refreshSuggestions } from './intel';
 import { getMeta } from './meta';
 import { getMe, getMyAccess } from './me';
 import { buildPlan, getBoard, getDispatchSettings, setDispatchSettings } from './dispatch-board';
@@ -70,6 +71,9 @@ import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, lis
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  listSuggestions,
+  decideSuggestion,
+  refreshSuggestions,
   completeTestCard,
   geocodeBookingAddress,
   listTechnicians,
@@ -191,3 +195,4 @@ export * from './dispatch-board';
 export * from './field';
 export * from './tracking';
 export * from './messages';
+export * from './intel';

@@ -1,7 +1,8 @@
 /**
  * Feature flags against real Postgres (ADR 0029): on for all, for listed organizations or for a stable
  * share, off for listed organizations whatever else says; members see their organizations' flags and
- * nobody else's; every change is logged; and the app login cannot read or change the rules.
+ * nobody else's; every change is logged; the app login cannot read or change the rules; and only the
+ * workers' role can list which organizations have a flag on.
  * Needs LUGSY_TEST_DATABASE_URL: a freshly migrated database, owner login. `pnpm db:test` provides it.
  */
 import { randomUUID } from 'node:crypto';
@@ -91,5 +92,30 @@ describe('feature flags', () => {
     );
     expect(log.rows.map((r) => [r.before?.enabled ?? null, r.after.enabled])).toEqual([[null, true], [true, false]]);
     expect(await flagsOf(a)).not.toContain(flag.all);
+  });
+
+  it('tell the workers which organizations have a flag on, and nobody else', async () => {
+    const asRole = async (role: string, key: string) => {
+      const client = await owner.connect();
+      try {
+        await client.query('begin');
+        await client.query(`set local role ${role}`);
+        return (await client.query<{ id: string }>('select core.orgs_with_flag($1, 5000) as id', [key])).rows.map((r) => r.id);
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+    };
+    expect(await asRole('lugsy_system', flag.listed)).toEqual([a]);
+    const everyoneButB = await asRole('lugsy_system', flag.denied);
+    expect(everyoneButB).toEqual(expect.arrayContaining([a, c]));
+    expect(everyoneButB).not.toContain(b);
+    // Suspended organizations are skipped.
+    await owner.query("update core.organizations set status = 'suspended' where id = $1", [a]);
+    expect(await asRole('lugsy_system', flag.listed)).toEqual([]);
+    await owner.query("update core.organizations set status = 'active' where id = $1", [a]);
+    expect(String(await asRole('lugsy_app', flag.listed))).toMatch(/permission denied/);
   });
 });

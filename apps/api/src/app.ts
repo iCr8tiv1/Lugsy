@@ -19,6 +19,7 @@ import { supplyRoutes } from './routes/supply';
 import { dispatchBoardRoutes } from './routes/dispatch-board';
 import { fieldRoutes } from './routes/field';
 import { trackingRoutes } from './routes/tracking';
+import { intelRoutes } from './routes/intel';
 
 const problemResponse = (status: 404 | 413 | 500, code: string, title: string, instance: string) =>
   new Response(JSON.stringify(problem({ status, code, title, instance })), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -95,6 +96,7 @@ export function createApp(deps: ApiDeps): Hono {
   dispatchBoardRoutes(route);
   fieldRoutes(route, deps);
   trackingRoutes(route, deps);
+  intelRoutes(route, deps);
   paymentWebhook(app, deps);
 
   app.notFound((c) => problemResponse(404, 'api.not_found', 'Not found', c.req.path));

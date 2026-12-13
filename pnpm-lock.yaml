@@ -104,6 +104,9 @@ importers:
       '@lugsy/identity':
         specifier: workspace:*
         version: link:../../adapters/identity
+      '@lugsy/intel':
+        specifier: workspace:*
+        version: link:../../modules/intel
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../../modules/jobs
@@ -288,6 +291,9 @@ importers:
       '@lugsy/distributors-adapter':
         specifier: workspace:*
         version: link:../../adapters/distributors
+      '@lugsy/intel':
+        specifier: workspace:*
+        version: link:../../modules/intel
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../../modules/jobs
@@ -439,6 +445,24 @@ importers:
       pg:
         specifier: ^8.13.1
         version: 8.23.1
+
+  modules/intel:
+    dependencies:
+      '@lugsy/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@lugsy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@lugsy/dispatch':
+        specifier: workspace:*
+        version: link:../dispatch
+      '@lugsy/supply':
+        specifier: workspace:*
+        version: link:../supply
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   modules/jobs:
     dependencies:

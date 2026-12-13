@@ -11,3 +11,4 @@ export const purged = meter.createCounter('lugsy.retention.purged', { descriptio
 export const lateOrders = meter.createCounter('lugsy.supply.late_orders', { description: 'Tire orders flagged late (a tires_late exception opened)' });
 export const plansBuilt = meter.createCounter('lugsy.dispatch.plans_built', { description: 'Route plans built on schedule' });
 export const messagesCount = meter.createCounter('lugsy.messages', { description: 'Customer and invitation messages by kind, channel and status' });
+export const suggestionsCount = meter.createCounter('lugsy.intel.suggestions', { description: 'Suggestions opened, refreshed and expired by the rules, by outcome' });

@@ -30,6 +30,17 @@ describe('the console demo', () => {
     await call('getCustomer', { params: { customerId: customers.items[0]!.id } });
   });
 
+  it('shows suggestions in the API’s shapes, and a decision removes one', async () => {
+    const open = (await call('listSuggestions', { query: { status: 'proposed', limit: 50 } })) as { items: Array<{ id: string; kind: string; version: number }> };
+    expect(open.items.map((s) => s.kind)).toEqual(['late_risk', 'late_risk', 'reorder', 'reorder']);
+    const [first] = open.items;
+    await expect(call('decideSuggestion', { params: { suggestionId: first!.id }, body: { decision: 'accept', version: first!.version + 1 } })).rejects.toMatchObject({ status: 409 });
+    await call('decideSuggestion', { params: { suggestionId: first!.id }, body: { decision: 'reject', version: first!.version, reason: 'Not actually late' } });
+    const after = (await call('listSuggestions', { query: { status: 'proposed', limit: 50 } })) as { items: unknown[] };
+    expect(after.items).toHaveLength(3);
+    await call('refreshSuggestions');
+  });
+
   it('keeps the API’s rules on writes: versions are checked', async () => {
     const jobs = (await call('listJobs')) as { items: Array<{ id: string; version: number; status: string }> };
     const job = jobs.items.find((j) => j.status === 'assigned') ?? jobs.items[0]!;

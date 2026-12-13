@@ -134,8 +134,9 @@ export interface QueryablePool {
  */
 export async function seedFixture(owner: QueryablePool, f: MemoryFixture): Promise<void> {
   await owner.query("insert into core.cells (key, region) values ('test-cell', 'test') on conflict do nothing");
+  // Users are global and suites share a database, so another suite may have added the same test user.
   for (const u of f.users) {
-    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3)', [u.id, u.email ?? null, u.displayName]);
+    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3) on conflict (id) do nothing', [u.id, u.email ?? null, u.displayName]);
   }
   for (const o of f.organizations) {
     await owner.query(

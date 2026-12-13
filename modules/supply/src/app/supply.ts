@@ -444,3 +444,50 @@ export async function onHand(tx: Tx, locationId: string | null): Promise<Array<{
   const products = await tireProductsByIds(tx, [...new Set(rows.map((r) => r.tire_product_id))]);
   return rows.map((r) => ({ locationId: r.location_id, productId: r.tire_product_id, description: products.get(r.tire_product_id)?.description ?? 'Unknown tire', quantity: r.quantity }));
 }
+
+/**
+ * Stock levels and recent use per tire, for reorder suggestions (ADR 0029). Only tires the company
+ * keeps in stock count: a tire bought for a particular job neither uses stock when it is fitted nor
+ * counts as free while it waits in the hub for that job.
+ */
+export async function stockUsage(tx: Tx, since: Date): Promise<Array<{ productId: string; description: string; freeOnHand: number; onOrder: number; usedFromStock: number }>> {
+  const { rows } = await tx.query<{ tire_product_id: string; on_hand: number; reserved: number; on_order: number; used: number }>(
+    `with on_hand as (
+       select h.tire_product_id, sum(h.quantity)::int as qty from supply.on_hand h
+         join supply.stock_locations l on l.id = h.location_id and l.kind in ('hub', 'van')
+        where h.tire_product_id is not null group by 1),
+     installed as (
+       select job_id, tire_product_id from supply.stock_moves where reason = 'install' and job_id is not null group by 1, 2),
+     reserved as (
+       select l.tire_product_id, sum(l.quantity)::int as qty from supply.supplier_order_lines l
+         join supply.supplier_orders o on o.id = l.supplier_order_id and o.status = 'received'
+        where l.job_id is not null
+          and not exists (select 1 from installed i where i.job_id = l.job_id and i.tire_product_id = l.tire_product_id)
+        group by 1),
+     on_order as (
+       select l.tire_product_id, sum(l.quantity)::int as qty from supply.supplier_order_lines l
+         join supply.supplier_orders o on o.id = l.supplier_order_id and o.status in ('draft', 'placed', 'confirmed', 'shipped')
+        where l.job_id is null group by 1),
+     used as (
+       select m.tire_product_id, sum(m.quantity)::int as qty from supply.stock_moves m
+        where m.reason = 'install' and m.tire_product_id is not null and m.moved_at >= $1
+          and not exists (select 1 from supply.supplier_order_lines l where l.job_id = m.job_id and l.tire_product_id = m.tire_product_id)
+        group by 1)
+     select p.tire_product_id, coalesce(h.qty, 0) as on_hand, coalesce(r.qty, 0) as reserved, coalesce(o.qty, 0) as on_order, coalesce(u.qty, 0) as used
+       from (select tire_product_id from on_hand union select tire_product_id from used union select tire_product_id from on_order) p
+       left join on_hand h using (tire_product_id)
+       left join reserved r using (tire_product_id)
+       left join on_order o using (tire_product_id)
+       left join used u using (tire_product_id)
+      order by p.tire_product_id`,
+    [since],
+  );
+  const products = await tireProductsByIds(tx, rows.map((r) => r.tire_product_id));
+  return rows.map((r) => ({
+    productId: r.tire_product_id,
+    description: products.get(r.tire_product_id)?.description ?? 'Unknown tire',
+    freeOnHand: r.on_hand - r.reserved,
+    onOrder: r.on_order,
+    usedFromStock: r.used,
+  }));
+}

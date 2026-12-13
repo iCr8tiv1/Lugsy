@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { Board } from '@lugsy/contracts';
 import { Loading, statusLabel, StatusBadge, toast, todayIn, useConsole, useLoad, useSave, windowText } from '../components/ui';
 import { JobPanel } from './JobPanel';
@@ -40,20 +40,23 @@ export function Today() {
         </div>
       </div>
       {build.error && <div className="banner bad">{build.error}</div>}
-      <Loading state={board}>{() => <BoardView board={board.data!} onOpen={setOpen} />}</Loading>
+      <Loading state={board}>{() => <BoardView board={board.data!} isToday={date === todayIn(org.timeZone)} onOpen={setOpen} />}</Loading>
       {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={board.reload} />}
     </div>
   );
 }
 
-function BoardView({ board, onOpen }: { board: Board; onOpen: (jobId: string) => void }) {
+function BoardView({ board, isToday, onOpen }: { board: Board; isToday: boolean; onOpen: (jobId: string) => void }) {
   const { org, can } = useConsole();
+  // Live suggestions supersede the plan's "running late" for the same job.
+  const [suggested, setSuggested] = useState<{ jobs: ReadonlySet<string>; count: number }>({ jobs: new Set(), count: 0 });
+  const onSuggestions = useCallback((jobs: ReadonlySet<string>, count: number) => setSuggested({ jobs, count }), []);
   const stops = board.routes.flatMap((r) => r.stops.map((s) => ({ ...s, route: r })));
   const all = [...stops.map((s) => s.status), ...board.unplaced.map((u) => u.status), ...board.notPlanned.map((n) => n.status)];
   const done = all.filter((s) => ['installed', 'paid', 'closed'].includes(s)).length;
-  const late = stops.filter((s) => s.late && !FINISHED.includes(s.status));
+  const late = stops.filter((s) => s.late && !FINISHED.includes(s.status) && !suggested.jobs.has(s.jobId));
   const exceptions = stops.filter((s) => s.exceptions.length > 0);
-  const decisions = board.unplaced.length + board.notPlanned.length + late.length + exceptions.length;
+  const decisions = board.unplaced.length + board.notPlanned.length + late.length + exceptions.length + suggested.count;
 
   return (
     <>
@@ -69,7 +72,7 @@ function BoardView({ board, onOpen }: { board: Board; onOpen: (jobId: string) =>
       <div className="cols">
         <section className="side" aria-label="Needs a decision">
           <h2>Needs a decision</h2>
-          <Suggestions onOpen={onOpen} />
+          <Suggestions board={board} active={isToday} onOpen={onOpen} onLoaded={onSuggestions} />
           {exceptions.map((s) => (
             <article key={`x-${s.jobId}`} className="card alert">
               <div className="row" style={{ justifyContent: 'space-between' }}><span className="kicker bad">Exception</span><span className="muted small">{s.route.van?.name ?? s.route.technician.name}</span></div>
