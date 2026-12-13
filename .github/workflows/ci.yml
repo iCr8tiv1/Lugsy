@@ -95,6 +95,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, to see which migrations this push adds.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -106,9 +109,19 @@ jobs:
           # A session-mode (port 5432) or direct connection as the migration owner; see docs/deploy.md.
           DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
           DATABASE_SSL_CA: ${{ vars.STAGING_DATABASE_SSL_CA }}
+          BEFORE: ${{ github.event.before }}
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "::notice title=Staging migrations skipped::Set the STAGING_MIGRATION_DATABASE_URL secret on the staging environment to apply migrations automatically."
+            # Without the secret nothing can be migrated. A push that adds migrations must not pass:
+            # Railway deploys only after CI passes, and new code on an old schema can break (ADR 0033).
+            # A push without migrations deploys as usual, with a warning.
+            added=$(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- 'packages/db/migrations/*.sql' 'modules/*/migrations/*.sql' 2>/dev/null) || added="(could not compare with the previous push)"
+            if [ -n "$added" ]; then
+              echo "::error title=Staging not migrated::This push adds migrations, but the STAGING_MIGRATION_DATABASE_URL secret is not set, so staging was not migrated and will not deploy. Set the secret on the staging environment (docs/deploy.md, Migrations), then re-run this job."
+              { echo "### Staging was not migrated"; echo; echo "This push adds:"; echo; echo "$added" | sed 's/^/- /'; echo; echo "Set \`STAGING_MIGRATION_DATABASE_URL\` on the \`staging\` environment, then re-run this job: it applies them and staging deploys."; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "::warning title=Staging migrations are not automatic::No migrations in this push, so it deploys. Set the STAGING_MIGRATION_DATABASE_URL secret on the staging environment so future migrations apply automatically."
             exit 0
           fi
           pnpm db:migrate
