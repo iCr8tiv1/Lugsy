@@ -26,12 +26,12 @@ source of truth: "LUGSY System Architecture". Decisions are recorded in `docs/ad
 ## Layout
 
 ```
-apps/       api (Hono), workers, field (technician app), web (customer pages) — clients of modules via public.ts only
+apps/       api (Hono), workers, field (technician app), web (tracking and booking site), console (office) — clients of modules via public.ts only
 modules/    core booking catalog quote jobs dispatch supply money messages intel
             src/public.ts (only import surface) · src/domain · src/app · src/infra · migrations · test
 engines/    quote dispatch fitment — pure logic
-adapters/   identity payments distributors storage messaging (now) · maps fitment-data queue ai (later)
-packages/   contracts (Zod → OpenAPI, SDK, events) · db (migrations, SQL tests) · ui · config
+adapters/   identity payments distributors storage messaging maps (now) · fitment-data queue ai (later)
+packages/   contracts (Zod → OpenAPI, events) · sdk · db (migrations, SQL tests) · observability · field-client · config
 docs/adr/   one file per decision
 ```
 
