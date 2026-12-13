@@ -112,11 +112,12 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `AUTH_ISSUER`      | `https://<project-ref>.supabase.co/auth/v1`                            |
 | `AUTH_JWKS_URL`    | `https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json`      |
 | `TRUST_PROXY`      | `true` (Railway's edge sets `X-Forwarded-For`)                         |
-| `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) in production |
+| `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) and `STRIPE_PUBLISHABLE_KEY` (public, for the booking site's card form; same mode as the secret key) in production |
 
 | `CORS_ORIGINS`     | the web apps' addresses: technician app, tracking and booking site, console (comma-separated, exact https origins). Empty: no browser app can call the API |
-| `MAPS_PROVIDER`    | unset: `test` outside production (made-up points for the booking site), `off` in production until a real provider is added (ADR 0029) |
+| `MAPS_PROVIDER`    | `geocodio` with `GEOCODIO_API_KEY` (*secret*) for real address lookup (ADR 0030). Unset: `test` outside production (made-up points), `off` in production |
 | `MAPS_TEST_CENTER` | optional `lat,lng` the test geocoder spreads addresses around (default Tampa) |
+| `RATE_LIMIT_GEOCODES_PER_MINUTE` | address lookups per visitor per minute on the booking page (20). Each lookup past Geocodio's free 2,500 a day is billed |
 
 `PORT` is set by Railway. Optional tuning: `DB_POOL_MAX` (10) and the `RATE_LIMIT_*` settings in `apps/api/src/config.ts`.
 
@@ -182,7 +183,8 @@ arguments), and generate a domain. Then:
 - in Supabase → Authentication → URL configuration, set the Site URL to the technician app's domain, so
   the confirmation email for a new account opens it.
 
-The tracking page and booking site (`apps/web`) need only `VITE_LUGSY_API_URL`. A company's booking site is
+The tracking page and booking site (`apps/web`) need only `VITE_LUGSY_API_URL`. Its image allows Stripe's
+card form in its Content Security Policy (`CSP_SCRIPT_EXTRA`, `CSP_FRAME_EXTRA`, ADR 0030); the other apps do not. A company's booking site is
 `https://<web-domain>/<booking page slug>`; it shows the form when the company has the `booking_site` flag.
 
 The console (`apps/console/Dockerfile`) needs the same three `VITE_*` values as the technician app. Add its

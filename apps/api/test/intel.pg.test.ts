@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Customer, Job, Location, ProblemDetails, Quote, RefreshedSuggestions, RuleSetVersion, Suggestion, SuggestionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
-import { fixture, headers, ids, makeTestApp } from './harness';
+import { fixture, headers, ids, makeTestApp, midMorningZone } from './harness';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
@@ -31,12 +31,9 @@ const json = async <T,>(res: Response, schema: { parse: (v: unknown) => T }, sta
 };
 const codeOf = async (res: Response) => ProblemDetails.parse(await res.json()).code;
 const minutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
-// The company's time zone is picked so it is mid-morning there whenever the suite runs: the jobs below
-// span from 90 minutes ago to 100 minutes ahead, and must all fall on the company's today.
-const zone = (() => {
-  const offset = ((10 - new Date().getUTCHours() + 36) % 24) - 12; // hours ahead of UTC, -12..11
-  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`; // Etc/GMT-5 is UTC+5
-})();
+// The company's time zone is one where it is mid-morning now: the jobs below span from 90 minutes ago to
+// 100 minutes ahead, and must all fall on the company's today.
+const zone = midMorningZone();
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
 let keys = 0;
 const key = () => `intel-key-${(keys += 1)}`;

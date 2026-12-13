@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { BookingOffers, BookingSite, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
+import { hasCardForm, mountCardForm, type CardForm, type CardFormSetup } from '@lugsy/payments-adapter/browser';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 import {
   STEPS,
@@ -20,8 +21,9 @@ import {
  * A company's booking site: the customer picks tires for their vehicle, gives the address, picks a time,
  * leaves their details and saves a card (saved, not charged). The time is held while they do the card.
  * Shown only when the company has the booking_site flag on; the API flow underneath works either way.
- * The card form is the payment provider's own (rule: LUGSY never sees card numbers). On staging the test
- * provider is used, and its "form" is a button that saves a pretend card.
+ * The card form is the payment provider's own, behind the payments adapter (ADR 0030): card details go
+ * from it to the provider, never to LUGSY. The test provider (staging) has no form: a button saves a
+ * pretend card instead.
  */
 
 type Site = BookingSite;
@@ -35,6 +37,8 @@ interface Saved {
   bookingId: string;
   clientSecret: string | null;
   provider: string | null;
+  publicKey?: string | null;
+  account?: string | null;
   summary: Summary;
 }
 interface Summary {
@@ -249,6 +253,8 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
         bookingId: created.id,
         clientSecret: created.cardSetup?.clientSecret ?? null,
         provider: created.cardSetup?.provider ?? null,
+        publicKey: created.cardSetup?.publicKey ?? null,
+        account: created.cardSetup?.account ?? null,
         summary: { tire: `${offer.brand} ${offer.model}`, count, window: created.window, address: `${body.location.address.line1}, ${body.location.address.city}`, totalCents: created.totalCents, textUpdates: contact.textUpdates, email: Boolean(email) },
       };
       store.write(slug, saved);
@@ -260,29 +266,45 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
     }, 'We could not hold that time.');
   };
 
+  /** After the card is saved: books the job. The provider may take a moment to report the card, so it asks a few times. */
+  async function finish(saved: Saved) {
+    const id = saved.bookingId;
+    let result: Status | null = null;
+    for (let attempt = 0; attempt < 6 && !result; attempt += 1) {
+      try {
+        result = await client.call('confirmOnlineBooking', { params: { slug, bookingId: id }, idempotencyKey: `confirm-${id}-${attempt}` });
+      } catch (e) {
+        if (codeOf(e) !== 'booking.card_incomplete' || attempt === 5) throw e;
+        await sleep(1000 * (attempt + 1));
+      }
+    }
+    if (!result) return;
+    setHeld({ booking: result, saved });
+    if (result.status === 'confirmed') {
+      go('done');
+    } else {
+      store.write(slug, null);
+      setFailed(failureText(result.failureCode));
+    }
+  }
+
   const saveTestCard = () =>
     void act(async () => {
       if (!held?.saved.clientSecret) return;
       const id = held.saved.bookingId;
       await client.call('completeTestCard', { params: { slug, bookingId: id }, body: { clientSecret: held.saved.clientSecret }, idempotencyKey: `test-card-${id}` });
-      // The provider may take a moment to report the card; ask a few times before giving up.
-      let result: Status | null = null;
-      for (let attempt = 0; attempt < 5 && !result; attempt += 1) {
-        try {
-          result = await client.call('confirmOnlineBooking', { params: { slug, bookingId: id }, idempotencyKey: `confirm-${id}-${attempt}` });
-        } catch (e) {
-          if (codeOf(e) !== 'booking.card_incomplete' || attempt === 4) throw e;
-          await sleep(1000);
-        }
+      await finish(held.saved);
+    }, 'The card could not be saved.');
+
+  const saveCard = (form: CardForm) =>
+    void act(async () => {
+      if (!held) return;
+      const r = await form.submit();
+      if (!r.ok) {
+        setNotice(r.message);
+        return;
       }
-      if (!result) return;
-      setHeld({ booking: result, saved: held.saved });
-      if (result.status === 'confirmed') {
-        go('done');
-      } else {
-        store.write(slug, null);
-        setFailed(failureText(result.failureCode));
-      }
+      await finish(held.saved);
     }, 'The card could not be saved.');
 
   const startOver = () => {
@@ -504,8 +526,14 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
                   <span>We’re holding <strong>{windowText(held.saved.summary.window, timeZone, now)}</strong> for you</span>
                   <span className="clock" aria-label={`${left} minutes left`}>{left}</span>
                 </p>
-                <p className="muted">Your card is saved, not charged. You pay {money(held.saved.summary.totalCents, s.currency)} after the tires are fitted.</p>
-                {held.saved.provider === 'test' ? (
+                <p className="muted">Your card will be saved, not charged. You pay {money(held.saved.summary.totalCents, s.currency)} after the tires are fitted.</p>
+                {held.saved.clientSecret && hasCardForm({ provider: held.saved.provider ?? '', publicKey: held.saved.publicKey ?? null }) ? (
+                  <CardBox
+                    setup={{ provider: held.saved.provider!, clientSecret: held.saved.clientSecret, publicKey: held.saved.publicKey ?? null, account: held.saved.account ?? null }}
+                    busy={busy}
+                    onSave={saveCard}
+                  />
+                ) : held.saved.provider === 'test' ? (
                   <div className="testcard">
                     <p className="testcard-tag">Test payments</p>
                     <p>This site uses the test payment provider, so no card details are asked for and no money moves. The button saves a pretend card.</p>
@@ -559,6 +587,45 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
         Powered by LUGSY
       </footer>
     </Shell>
+  );
+}
+
+/** The payment provider's card form, mounted into the page, and the button that saves the card. */
+function CardBox({ setup, busy, onSave }: { setup: CardFormSetup; busy: boolean; onSave: (form: CardForm) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [form, setForm] = useState<CardForm | null>(null);
+  const [state, setState] = useState({ ready: false, complete: false });
+  const [error, setError] = useState<string | null>(null);
+  const { provider, clientSecret, publicKey, account } = setup;
+
+  useEffect(() => {
+    let live = true;
+    let mounted: CardForm | null = null;
+    if (!box.current) return;
+    mountCardForm(box.current, { provider, clientSecret, publicKey, account }, { primaryColor: '#0750c6', fontFamily: 'Inter, system-ui, sans-serif', radius: '12px' })
+      .then((f) => {
+        if (!live) return f.destroy();
+        mounted = f;
+        setForm(f);
+        f.onChange(setState);
+      })
+      .catch(() => live && setError('The card form could not load. Check your connection and reload the page.'));
+    return () => {
+      live = false;
+      mounted?.destroy();
+    };
+  }, [provider, clientSecret, publicKey, account]);
+
+  return (
+    <div className="cardform">
+      {error && <p className="notice" role="alert">{error}</p>}
+      {!state.ready && !error && <div className="center small-pad"><span className="spinner" aria-label="Loading the card form" /></div>}
+      <div ref={box} className="cardform-box" />
+      <button type="button" className="btn primary wide" disabled={busy || !form || !state.complete} onClick={() => form && onSave(form)}>
+        {busy ? 'Saving…' : 'Save card and book'}
+      </button>
+      <p className="fine">Your card details go straight to our payment provider. We never see or store them.</p>
+    </div>
   );
 }
 

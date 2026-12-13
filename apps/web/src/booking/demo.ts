@@ -114,7 +114,7 @@ export function createBookingDemo(nowMs: () => number = () => Date.now()): Lugsy
       const secret = `test_seti_demo${seq}_secret_test`;
       bookings.set(id, { id, status: 'awaiting_card', window: body.window, totalCents: total, expiresAt: new Date(nowMs() + HOLD_MS).toISOString(), confirmedAt: null, card: false, secret });
       held.set(body.window.start, id);
-      return { ...view(bookings.get(id)!), cardSetup: { provider: 'test', clientSecret: secret } };
+      return { ...view(bookings.get(id)!), cardSetup: { provider: 'test', clientSecret: secret, publicKey: null, account: null } };
     },
     completeTestCard: (i) => {
       const b = find(i);

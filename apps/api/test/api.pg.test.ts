@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Board, DispatchSettings, JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
+import { testGeocoder } from '@lugsy/maps-adapter';
 import { signWebhook } from '@lugsy/payments-adapter';
 import { seedFixture } from '@lugsy/core/testing';
 import { TEST_WEBHOOK_SECRET, fixture, headers, ids, makeTestApp } from './harness';
@@ -536,13 +537,18 @@ describe('online booking', () => {
     expect(await count('select count(*)::int n from jobs.jobs where org_id = $1 and total_cents <> $2', [org, total])).toBe(0);
   });
 
-  it('finds addresses for the booking site, and lets a staging page finish only its own test card', async () => {
-    const street = { line1: '1 City Hall Sq', city: 'Boston', region: 'MA', postalCode: '02201' };
-    const found = GeocodedAddress.parse(await (await pub('GET', `${base}/geocode?${new URLSearchParams(street)}`)).json());
+  it('finds addresses for the booking site, books at the looked-up point, and lets a staging page finish only its own test card', async () => {
+    // An app with address lookup on (the shared one has none): a test geocoder around downtown Boston.
+    const maps = makeTestApp({ tenancy: createPgTenancy(owner, { allowPrivilegedLogin: true }), geocoder: testGeocoder({ center: { lat: 42.35, lng: -71.05 }, radiusKm: 3 }), limits: { ipPerMinute: 10_000, userPerMinute: 10_000, bookingsPerMinute: 10_000, geocodesPerMinute: 4 } });
+    const pubMaps = (method: string, path: string, body?: unknown, key?: string) =>
+      maps.app.request(path, { method, headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const street = { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode };
+    const found = GeocodedAddress.parse(await (await pubMaps('GET', `${base}/geocode?${new URLSearchParams(street)}`)).json()); // lookup 1
     expect(found).toMatchObject({ precision: 'street', inServiceArea: true });
     expect(Math.abs(found.lat - 42.35)).toBeLessThan(0.03);
-    expect((await pub('GET', `${base}/geocode?${new URLSearchParams({ ...street, line1: '' })}`)).status).toBe(422);
-    expect(await codeOf(await pub('GET', `/v1/public/booking/nobody-here/geocode?${new URLSearchParams(street)}`))).toBe('booking.page_not_found');
+    expect((await pubMaps('GET', `${base}/geocode?${new URLSearchParams({ ...street, line1: '' })}`)).status).toBe(422); // refused before any lookup
+    expect(await codeOf(await pubMaps('GET', `/v1/public/booking/nobody-here/geocode?${new URLSearchParams(street)}`))).toBe('booking.page_not_found'); // lookup 2
+    expect(await codeOf(await pub('GET', `${base}/geocode?${new URLSearchParams(street)}`))).toBe('maps.unavailable'); // lookup off
 
     // A window on the next day, so this booking does not compete with the ones above.
     const next = windowGrid(nextDay(day), 1, 120, zone)[4] ?? { start: 0, end: 0 };
@@ -550,21 +556,31 @@ describe('online booking', () => {
     expect((await send('POST', '/v1/shifts', 'owner', org, { userId: ids.tech, start: slot.start, end: slot.end }, 'ob-shift-02')).status).toBe(201);
     // The price list changed in the test above: quote what the page shows now.
     const now = BookingOffers.parse(await (await pub('GET', `${base}/offers?size=225/65R17&count=4`)).json()).items[0]?.totalCents ?? 0;
-    const mineRes = await pub('POST', `${base}/bookings`, booking(0, { window: slot, location: { ...location, lat: found.lat, lng: found.lng }, contact: { ...contact, phone: '+16175550177' }, quotedTotalCents: now }), 'ob-book-060');
+    // The browser sends a point in New York for a Boston address: the booking goes where the address is.
+    const elsewhere = { ...location, lat: 40.71, lng: -74.0 };
+    const mineRes = await pubMaps('POST', `${base}/bookings`, booking(0, { window: slot, location: elsewhere, contact: { ...contact, phone: '+16175550177' }, quotedTotalCents: now }), 'ob-book-060');
     const mineBody: unknown = await mineRes.json();
     expect([mineRes.status, mineBody]).toMatchObject([201, {}]);
     const mine = CreatedOnlineBooking.parse(mineBody);
-    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { window: slot, contact: { ...contact, phone: '+16175550178' }, quotedTotalCents: now }), 'ob-book-061'))).toBe('booking.window_unavailable');
+    expect(await codeOf(await pubMaps('POST', `${base}/bookings`, booking(0, { window: slot, contact: { ...contact, phone: '+16175550178' }, quotedTotalCents: now }), 'ob-book-061'))).toBe('booking.window_unavailable');
     const secret = mine.cardSetup?.clientSecret ?? '';
 
     // Someone else's booking id, or a made-up secret, finishes nothing.
     const otherBooking = (await owner.query<{ id: string }>("select id from booking.online_bookings where org_id = $1 and id <> $2 and status = 'confirmed' limit 1", [org, mine.id])).rows[0]?.id ?? '';
-    expect(await codeOf(await pub('POST', `${base}/bookings/${otherBooking}/test-card`, { clientSecret: secret }, 'ob-card-001'))).toBe('booking.not_found');
-    expect(await codeOf(await pub('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: 'test_seti_nothing_secret_test' }, 'ob-card-002'))).toBe('booking.not_found');
-    expect(await codeOf(await pub('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-060'))).toBe('booking.card_incomplete');
+    expect(await codeOf(await pubMaps('POST', `${base}/bookings/${otherBooking}/test-card`, { clientSecret: secret }, 'ob-card-001'))).toBe('booking.not_found');
+    expect(await codeOf(await pubMaps('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: 'test_seti_nothing_secret_test' }, 'ob-card-002'))).toBe('booking.not_found');
+    expect(await codeOf(await pubMaps('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-060'))).toBe('booking.card_incomplete');
 
-    expect((await (await pub('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: secret }, 'ob-card-003')).json()) as unknown).toEqual({ saved: true });
-    expect(OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-061')).json()).status).toBe('confirmed');
+    expect((await (await pubMaps('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: secret }, 'ob-card-003')).json()) as unknown).toEqual({ saved: true });
+    expect(OnlineBooking.parse(await (await pubMaps('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-061')).json()).status).toBe('confirmed');
+    const customerId = (await owner.query<{ customer_id: string }>('select customer_id from booking.online_bookings where id = $1', [mine.id])).rows[0]?.customer_id;
+    const saved = CustomerDetail.parse(await (await send('GET', `/v1/customers/${customerId}`, 'owner', org)).json()).locations[0];
+    expect([saved?.lat, saved?.lng]).toEqual([found.lat, found.lng]);
+
+    // Address lookups are limited per visitor: 4 a minute here, two used above. (A booking's own lookup is
+    // covered by the booking limit instead.)
+    for (let n = 0; n < 2; n += 1) expect((await pubMaps('GET', `${base}/geocode?${new URLSearchParams(street)}`)).status).toBe(200);
+    expect(await codeOf(await pubMaps('GET', `${base}/geocode?${new URLSearchParams(street)}`))).toBe('booking.too_many');
   });
 
   it('keeps another organization out of the bookings, and a disabled page answers like a missing one', async () => {

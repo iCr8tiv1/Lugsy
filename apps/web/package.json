@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "LUGSY's customer web pages: following a job from the link in its messages (ADR 0028). The booking site joins it later.",
+  "description": "LUGSY's customer web pages: following a job from the link in its messages (ADR 0028), and each company's booking site (ADR 0029, 0030).",
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build",
@@ -11,10 +11,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@lugsy/contracts": "workspace:*",
-    "@lugsy/sdk": "workspace:*",
     "@fontsource/inter": "^5.3.2",
     "@fontsource/montserrat": "^5.3.1",
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/payments-adapter": "workspace:*",
+    "@lugsy/sdk": "workspace:*",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

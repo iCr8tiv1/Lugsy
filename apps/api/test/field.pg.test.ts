@@ -16,7 +16,7 @@ import { Customer, Job, JobChecklist, Location, MediaList, MediaUpload, PingResu
 import { createPgTenancy } from '@lugsy/core';
 import { seedFixture } from '@lugsy/core/testing';
 import { localDay } from '@lugsy/dispatch';
-import { fixture, headers, ids, makeTestApp } from './harness';
+import { fixture, headers, ids, makeTestApp, midMorningZone } from './harness';
 
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
@@ -40,6 +40,9 @@ let jobId = '';
 let shiftId = '';
 let vanId = '';
 let day = '';
+// A time zone where it is mid-morning now, so the job (from an hour ago to two hours ahead) is on today
+// whatever hour the suite runs.
+const zone = midMorningZone();
 
 beforeAll(async () => {
   clock.now = Date.now(); // this suite's phone and server share the real clock
@@ -50,6 +53,7 @@ beforeAll(async () => {
     organizations: [{ id: org, name: 'Foxtrot Field Tires', kind: 'fleet_operator', planKey: 'fleet' }],
     memberships: [{ orgId: org, userId: ids.owner, roleKeys: ['owner'] }, { orgId: org, userId: ids.tech, roleKeys: ['technician'] }],
   });
+  await owner.query('update core.organizations set time_zone = $2 where id = $1', [org, zone]);
   // Saved without a checklist: the standard one applies.
   const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
   const draft = await json(await send('POST', '/v1/service-studio/rule-sets', 'owner', { rules }, 'fx-rules-1'), RuleSetVersion, 201);
@@ -67,7 +71,7 @@ beforeAll(async () => {
   shiftId = shift.id;
   const job = await json(await send('POST', '/v1/jobs', 'owner', { quoteId: q.id, locationId: l.id, window: { start: minutes(-60), end: minutes(120) } }, 'fx-job-1'), Job, 201);
   jobId = (await json(await send('POST', `/v1/jobs/${job.id}/assign`, 'owner', { version: job.version, userId: ids.tech }, 'fx-job-2'), Job)).id;
-  day = localDay(Date.now(), 'America/New_York');
+  day = localDay(Date.now(), zone);
 
   // Start of day, online: the technician clocks in. (An hour ago, as the phone saw it.)
   const clocked = await send('POST', `/v1/shifts/${shiftId}/clock-in`, 'tech', { version: shift.version }, 'fx-clock-1');

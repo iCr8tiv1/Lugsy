@@ -35,6 +35,7 @@ export const ApiConfig = z
     TRUST_PROXY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     /** Online bookings one address may start per minute: each holds a window, so this is kept low. */
     RATE_LIMIT_BOOKINGS_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(3),
+    RATE_LIMIT_GEOCODES_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(20),
     /**
      * Web apps on other addresses that may call the API from a browser (the technician app, the
      * console), comma-separated, exact origins. Plain http only for localhost. Empty: none.
@@ -65,6 +66,8 @@ export const ApiConfig = z
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
     STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
     STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    /** Stripe's publishable key, for the card form on the booking site. Not secret, but must match the secret key's mode. */
+    STRIPE_PUBLISHABLE_KEY: z.string().startsWith('pk_').optional(),
     /** Where job photos and signatures are kept: s3 (any S3-compatible service) in deployments, memory locally. */
     STORAGE_PROVIDER: z.enum(['memory', 's3']).default('memory'),
     S3_ENDPOINT: z.url().optional(),
@@ -74,10 +77,15 @@ export const ApiConfig = z
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default(LOCAL_TEST_WEBHOOK_SECRET),
-    /** Address lookup for the booking site. 'test' (made-up points) outside production by default; 'off' in production until a real provider is added. */
-    MAPS_PROVIDER: z.enum(['test', 'off']).optional(),
+    /** Address lookup for the booking site: 'geocodio' with its key; unset means 'test' (made-up points) outside production and 'off' in production. */
+    MAPS_PROVIDER: z.enum(['test', 'off', 'geocodio']).optional(),
+    /** Geocodio's key, when MAPS_PROVIDER=geocodio. Secret. */
+    GEOCODIO_API_KEY: z.string().trim().min(10).optional(),
     /** "lat,lng" the test geocoder spreads addresses around. */
     MAPS_TEST_CENTER: z.string().regex(/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/).optional(),
+  })
+  .refine((e) => e.MAPS_PROVIDER !== 'geocodio' || Boolean(e.GEOCODIO_API_KEY), {
+    message: 'MAPS_PROVIDER=geocodio needs GEOCODIO_API_KEY',
   })
   .refine((e) => e.MAPS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
     message: 'The test geocoder cannot run in production; leave MAPS_PROVIDER unset or set it to off',
@@ -85,8 +93,11 @@ export const ApiConfig = z
   .refine((e) => e.PAYMENTS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
     message: 'The test payments provider cannot run in production; set PAYMENTS_PROVIDER=stripe',
   })
-  .refine((e) => e.PAYMENTS_PROVIDER !== 'stripe' || (Boolean(e.STRIPE_SECRET_KEY) && Boolean(e.STRIPE_WEBHOOK_SECRET)), {
-    message: 'PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET',
+  .refine((e) => e.PAYMENTS_PROVIDER !== 'stripe' || (Boolean(e.STRIPE_SECRET_KEY) && Boolean(e.STRIPE_WEBHOOK_SECRET) && Boolean(e.STRIPE_PUBLISHABLE_KEY)), {
+    message: 'PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PUBLISHABLE_KEY',
+  })
+  .refine((e) => !e.STRIPE_SECRET_KEY || !e.STRIPE_PUBLISHABLE_KEY || e.STRIPE_SECRET_KEY.startsWith('sk_live_') === e.STRIPE_PUBLISHABLE_KEY.startsWith('pk_live_'), {
+    message: 'STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY must both be live keys or both be test keys',
   })
   .refine((e) => Boolean(e.AUTH_JWKS_URL) !== Boolean(e.AUTH_JWT_SECRET), {
     message: 'Set exactly one of AUTH_JWKS_URL or AUTH_JWT_SECRET',

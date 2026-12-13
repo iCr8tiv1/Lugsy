@@ -12,6 +12,7 @@ const stripe = {
   PAYMENTS_PROVIDER: 'stripe',
   STRIPE_SECRET_KEY: ['sk', 'test', 'fixture'].join('_'),
   STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'),
+  STRIPE_PUBLISHABLE_KEY: ['pk', 'test', 'fixture'].join('_'),
 };
 
 describe('API configuration', () => {
@@ -26,10 +27,17 @@ describe('API configuration', () => {
     expect(c.LUGSY_RELEASE).toBeUndefined();
   });
 
+  it('needs Stripe’s publishable key with its secret key, in the same mode', () => {
+    expect(() => loadConfig({ DATABASE_URL: db, ...auth, ...stripe, STRIPE_PUBLISHABLE_KEY: undefined })).toThrow(/STRIPE_PUBLISHABLE_KEY/);
+    expect(() => loadConfig({ DATABASE_URL: db, ...auth, ...stripe, STRIPE_PUBLISHABLE_KEY: ['pk', 'live', 'fixture'].join('_') })).toThrow(/both be live keys or both be test keys/);
+  });
+
   it('keeps the test geocoder out of production and checks its centre', () => {
     expect(loadConfig({ DATABASE_URL: db, ...auth, MAPS_TEST_CENTER: '42.35,-71.05' }).MAPS_TEST_CENTER).toBe('42.35,-71.05');
     expect(() => loadConfig({ DATABASE_URL: db, ...auth, MAPS_TEST_CENTER: 'Boston' })).toThrow(/MAPS_TEST_CENTER/);
     expect(() => loadConfig({ DATABASE_URL: db, ...auth, NODE_ENV: 'production', PAYMENTS_PROVIDER: 'stripe', MAPS_PROVIDER: 'test' })).toThrow(/test geocoder/);
+    expect(() => loadConfig({ DATABASE_URL: db, ...auth, MAPS_PROVIDER: 'geocodio' })).toThrow(/GEOCODIO_API_KEY/);
+    expect(loadConfig({ DATABASE_URL: db, ...auth, MAPS_PROVIDER: 'geocodio', GEOCODIO_API_KEY: 'geocodio-key-value' }).MAPS_PROVIDER).toBe('geocodio');
   });
 
   it('refuses a deployment that talks to the database in plain text', () => {
