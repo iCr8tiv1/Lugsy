@@ -18,8 +18,9 @@ Nothing is shared between them.
 
 1. A pull request merges to `main`.
 2. CI runs the checks and the fresh-database tests, then **Migrate staging database** applies pending
-   migrations (only once the `STAGING_MIGRATION_DATABASE_URL` secret exists; until then it is skipped
-   and migrations are applied by hand, see below).
+   migrations. Without the `STAGING_MIGRATION_DATABASE_URL` secret it cannot: a push that adds
+   migrations then **fails** that job, so staging does not deploy code onto an old schema; a push
+   without migrations passes with a warning (ADR 0033).
 3. Railway, set to **Wait for CI**, builds and deploys both services once the workflow passes.
 4. Railway sends traffic to the new `api` only after `/health` answers; the old one drains.
 
@@ -221,9 +222,14 @@ to their signed links. Serve it over https: phones only install and cache apps f
 runners have no IPv6. To check the certificate, also add the variable `STAGING_DATABASE_SSL_CA`. The
 runner holds a session advisory lock, so it can't use the transaction pooler (port 6543).
 
+Getting the URL: in Supabase, open the project's **Connect** dialog, choose **Session pooler**, copy the
+URI and put the database password in place of `[YOUR-PASSWORD]`. The secret is stored by GitHub and never
+shown again; nothing else needs it.
+
 **By hand**: run `DATABASE_URL=<postgres URL> pnpm db:migrate`, or apply a file through the Supabase SQL
 editor and record its name and sha256 in `public.lugsy_migrations`. The runner checks recorded checksums,
-so either way stays consistent.
+so either way stays consistent. A failed **Migrate staging database** job still needs re-running after the
+secret is set, so that the push deploys.
 
 ## Checking a deploy
 
