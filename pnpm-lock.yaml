@@ -215,6 +215,9 @@ importers:
       '@lugsy/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@lugsy/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@lugsy/field-client':
         specifier: workspace:*
         version: link:../../packages/field-client
