@@ -114,6 +114,8 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `TRUST_PROXY`      | `true` (Railway's edge sets `X-Forwarded-For`)                         |
 | `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) in production |
 
+| `CORS_ORIGINS`     | the technician app's address, e.g. `https://tech.lugsy.app` (comma-separated, exact https origins). Empty: no browser app can call the API |
+
 `PORT` is set by Railway. Optional tuning: `DB_POOL_MAX` (10) and the `RATE_LIMIT_*` settings in `apps/api/src/config.ts`.
 
 ### `workers`
@@ -130,6 +132,21 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 
 The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it
 gets production's rules (Stripe and a checked certificate) and refuses to start rather than running loose.
+
+### Technician app (`apps/field`, ADR 0027)
+
+A static web app: `pnpm --filter @lugsy/field build` writes `apps/field/dist`. It is told where things are at
+build time; none of these are secret:
+
+| Variable                          | Value                                             |
+| --------------------------------- | ------------------------------------------------- |
+| `VITE_LUGSY_API_URL`              | the API's address, e.g. `https://api-production-0d51612c.up.railway.app` |
+| `VITE_LUGSY_AUTH_URL`             | `https://<project-ref>.supabase.co`               |
+| `VITE_LUGSY_AUTH_PUBLISHABLE_KEY` | the Supabase project's publishable key            |
+
+Without them the build is demo-only. Wherever it is hosted, add its origin to the API's `CORS_ORIGINS`, and
+allow `PUT` from that origin on the media bucket (with the `content-type` header) so phones can upload photos
+to their signed links. Serve it over https: phones only install and cache apps from secure addresses.
 
 ## Migrations
 

@@ -70,6 +70,14 @@ describe('API configuration', () => {
     ).toBe('stripe');
   });
 
+  it('takes exact https origins for browser apps, and plain http only for localhost', () => {
+    expect(loadConfig({ DATABASE_URL: db, ...auth }).CORS_ORIGINS).toEqual([]);
+    expect(loadConfig({ DATABASE_URL: db, ...auth, CORS_ORIGINS: ' https://tech.lugsy.app, http://localhost:5173 ' }).CORS_ORIGINS).toEqual(['https://tech.lugsy.app', 'http://localhost:5173']);
+    for (const bad of ['http://tech.lugsy.app', 'https://tech.lugsy.app/', 'https://*.lugsy.app', 'tech.lugsy.app']) {
+      expect(() => loadConfig({ DATABASE_URL: db, ...auth, CORS_ORIGINS: bad })).toThrow(/CORS_ORIGINS/);
+    }
+  });
+
   it('keeps photos in S3-compatible storage on a deployment', () => {
     expect(() => loadConfig({ DATABASE_URL: `${db}?sslmode=no-verify`, ...staging, STORAGE_PROVIDER: 'memory' })).toThrow(/keeps photos in S3-compatible storage/);
     expect(loadConfig({ DATABASE_URL: db, ...auth }).STORAGE_PROVIDER).toBe('memory');

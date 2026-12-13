@@ -1,0 +1,11 @@
+{
+  "name": "@lugsy/field-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The technician app's core: an offline outbox that replays queued actions in order with their own Idempotency-Keys (ADR 0026). Shared by the web app and a future native app.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
+  "dependencies": { "@lugsy/contracts": "workspace:*", "@lugsy/sdk": "workspace:*" },
+  "devDependencies": { "@types/node": "^22.10.2" }
+}

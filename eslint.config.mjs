@@ -26,6 +26,11 @@ export default tseslint.config(
     },
   },
   {
+    // The technician app's service worker runs in the worker scope, not a page or Node.
+    files: ['apps/field/public/sw.js'],
+    languageOptions: { globals: { self: 'readonly', caches: 'readonly', fetch: 'readonly', URL: 'readonly' } },
+  },
+  {
     files: ['engines/**/src/**/*.ts'],
     rules: { 'no-restricted-syntax': ['error', moneyRule, ...engineRules] },
   },

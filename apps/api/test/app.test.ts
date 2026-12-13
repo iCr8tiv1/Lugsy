@@ -20,6 +20,23 @@ describe('public endpoints', () => {
     expect(await (await released.request('/health')).json()).toEqual({ status: 'ok', release: 'c0170c960400' });
   });
 
+  it('answers browser apps only from the allowed origins', async () => {
+    const { app: web } = makeTestApp({ corsOrigins: ['https://tech.lugsy.app'] });
+    const preflight = (origin: string) =>
+      web.request('/v1/tech/day?date=2026-12-14', { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,lugsy-org-id' } });
+    const ok = await preflight('https://tech.lugsy.app');
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://tech.lugsy.app');
+    expect(ok.headers.get('access-control-allow-headers')).toContain('idempotency-key');
+    expect(ok.headers.get('access-control-allow-credentials')).toBeNull();
+    expect((await preflight('https://evil.example')).headers.get('access-control-allow-origin')).toBeNull();
+    const get = await web.request('/v1/meta', { headers: { origin: 'https://tech.lugsy.app' } });
+    expect(get.headers.get('access-control-allow-origin')).toBe('https://tech.lugsy.app');
+    expect(get.headers.get('access-control-expose-headers')).toContain('x-request-id');
+    // With no origins set, nothing is added.
+    expect((await app.request('/v1/meta', { headers: { origin: 'https://tech.lugsy.app' } })).headers.get('access-control-allow-origin')).toBeNull();
+  });
+
   it('serves /v1/meta without sign-in, with a request id and rate-limit headers', async () => {
     const res = await app.request('/v1/meta');
     expect(res.status).toBe(200);

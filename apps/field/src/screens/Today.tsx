@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { AccountSheet } from '../components/AccountSheet';
+import { Chevron, Clock, User } from '../components/icons';
+import { SyncBar } from '../components/SyncBar';
+import { clockTime, dayLabel, isFinished, statusChip, timeWindow, toast, useField, vehicleName } from '../components/ui';
+
+export function Today({ openJob }: { openJob: (jobId: string) => void }) {
+  const [state, session] = useField();
+  const [account, setAccount] = useState(false);
+  const day = session.day();
+
+  if (!day) {
+    return (
+      <div className="app">
+        <header className="head"><div className="head-row"><span className="sub">{state.org.name}</span></div><h1 className="h">Today's route</h1></header>
+        <SyncBar />
+        <div className="empty">{state.loading ? <><span className="spinner" /> <p>Loading your day…</p></> : <p>Your day has not loaded yet. It will appear when you have signal.</p>}</div>
+      </div>
+    );
+  }
+
+  const stops = day.stops;
+  const done = stops.filter((s) => isFinished(s.status)).length;
+  const tiresOnVan = stops.filter((s) => !isFinished(s.status)).reduce((n, s) => n + s.tires.reduce((m, t) => m + t.quantity, 0), 0);
+  const next = stops.find((s) => !isFinished(s.status));
+  const clockedIn = session.clockedIn();
+  const shift = day.shift;
+
+  async function primary() {
+    if (shift && !clockedIn) {
+      await session.clockIn();
+      toast('Clocked in. Have a good day.');
+      return;
+    }
+    if (!next) return;
+    if (next.status === 'assigned') {
+      await session.advance(next.jobId);
+      toast(`On your way to stop ${next.sequence}.`);
+    }
+    openJob(next.jobId);
+  }
+
+  const primaryLabel = shift && !clockedIn ? 'Clock in to start your day'
+    : !next ? null
+      : next.status === 'assigned' ? `Head to stop ${next.sequence}`
+        : `Continue stop ${next.sequence}`;
+
+  return (
+    <div className="app">
+      <header className="head">
+        <div className="head-row">
+          <span className="sub">{dayLabel(day.date)}{day.van ? ` · ${day.van.name}` : ''}</span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {shift && (clockedIn
+              ? <span className="pill on-navy live">{shift.clockInAt ? `Clocked in ${clockTime(shift.clockInAt, day.timeZone)}` : 'Clocked in'}</span>
+              : <span className="pill on-navy"><Clock width={14} height={14} />Not clocked in</span>)}
+            <button className="icon-btn" aria-label="Account and settings" onClick={() => setAccount(true)}><User /></button>
+          </div>
+        </div>
+        <h1 className="h">Today's route</h1>
+        <div className="tiles">
+          <div className="tile"><span className="num">{stops.length}</span><span>stops</span></div>
+          <div className="tile"><span className="num">{tiresOnVan}</span><span>tires to fit</span></div>
+          <div className="tile"><span className="num">{done}/{stops.length}</span><span>done</span></div>
+        </div>
+      </header>
+      <SyncBar />
+      <main className="content">
+        {stops.length === 0 && <div className="empty"><p className="h" style={{ fontSize: 18, color: 'var(--ink)' }}>No stops today</p><p>When the office plans your route it shows up here.</p></div>}
+        {stops.map((stop) => {
+          const site = state.sites[stop.jobId];
+          const chip = statusChip(stop.status);
+          const finished = isFinished(stop.status);
+          const isNext = stop.jobId === next?.jobId;
+          const tires = stop.tires.map((t) => `${t.quantity} × ${t.description}`).join(', ');
+          return (
+            <button key={stop.jobId} className={`card ${isNext ? 'primary' : ''} ${finished ? 'done' : ''}`} onClick={() => openJob(stop.jobId)}>
+              <div className="stop">
+                <div className={`stop-num ${finished ? 'done' : ''}`}>{stop.sequence}</div>
+                <div>
+                  <h3 className="h">{vehicleName(site, `Stop in ${stop.city}`)}</h3>
+                  <div className="muted small">{timeWindow(stop.window, day.timeZone)}{stop.late ? ' · running late' : ''}</div>
+                  <div className="small" style={{ marginTop: 4 }}>{tires}{site?.location ? ` · ${site.location.address.line1}` : ` · ${stop.city}`}</div>
+                  <div className="chips">
+                    {isNext && stop.status === 'assigned' && <span className="chip blue">Next</span>}
+                    {(stop.status !== 'assigned' || !isNext) && <span className={`chip ${chip.tone}`}>{chip.label}</span>}
+                    {stop.checklist.required > 0 && !finished && stop.status !== 'assigned' && <span className="chip">{stop.checklist.done}/{stop.checklist.required} checks</span>}
+                  </div>
+                </div>
+                <Chevron className="chevron" />
+              </div>
+            </button>
+          );
+        })}
+        {day.otherJobs.length > 0 && (
+          <>
+            <div className="section-title">Also assigned today</div>
+            {day.otherJobs.map((j) => (
+              <button key={j.jobId} className="card" onClick={() => openJob(j.jobId)}>
+                <div className="stop"><div className="stop-num">+</div><div><h3 className="h">{vehicleName(state.sites[j.jobId], 'Added job')}</h3><div className="muted small">{timeWindow(j.window, day.timeZone)}</div></div><Chevron className="chevron" /></div>
+              </button>
+            ))}
+          </>
+        )}
+      </main>
+      {primaryLabel && (
+        <div className="dock"><div className="dock-inner"><button className="btn primary" onClick={() => void primary()}>{primaryLabel}</button></div></div>
+      )}
+      {account && <AccountSheet onClose={() => setAccount(false)} />}
+    </div>
+  );
+}
