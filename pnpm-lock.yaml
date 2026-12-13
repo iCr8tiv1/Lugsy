@@ -54,6 +54,12 @@ importers:
         specifier: ^6.1.3
         version: 6.3.1
 
+  adapters/maps:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+
   adapters/messaging:
     devDependencies:
       '@types/node':
@@ -101,6 +107,9 @@ importers:
       '@lugsy/jobs':
         specifier: workspace:*
         version: link:../../modules/jobs
+      '@lugsy/maps-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/maps
       '@lugsy/messages':
         specifier: workspace:*
         version: link:../../modules/messages

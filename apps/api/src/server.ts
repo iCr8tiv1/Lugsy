@@ -7,7 +7,8 @@ import { createJwtVerifier } from '@lugsy/identity';
 import { createApp } from './app';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
-import { paymentsProviderFrom } from '@lugsy/payments-adapter';
+import { geocoderFrom } from '@lugsy/maps-adapter';
+import { paymentsFrom } from '@lugsy/payments-adapter';
 import { loadConfig } from './config';
 import { createMemoryRateLimiter } from './rate-limit';
 
@@ -47,10 +48,13 @@ const storageCheck = await probeStorage(storage);
 if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Photo uploads will fail until it is fixed.`);
 
+const payments = paymentsFrom(config);
 const app = createApp({
   identity,
   tenancy,
-  payments: paymentsProviderFrom(config),
+  payments: payments.provider,
+  completeTestCard: payments.completeTestCard,
+  geocoder: geocoderFrom(config),
   distributors: distributorsFrom(config),
   storage,
   rateLimiter: createMemoryRateLimiter(),

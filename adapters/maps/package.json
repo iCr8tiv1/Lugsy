@@ -1,0 +1,10 @@
+{
+  "name": "@lugsy/maps-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns an address into map coordinates (ADR 0011, 0029). A test geocoder for development and staging; a real provider is added with routing.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^22.10.2" }
+}

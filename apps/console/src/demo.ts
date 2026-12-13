@@ -225,7 +225,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
       return {
         ...plain(c),
         vehicles: vehicles.map((v) => ({ id: v.id, customerId: c.id, year: v.year, make: v.make, model: v.model, trim: null, vin: null, plate: null, plateRegion: null, frontTireSize: v.size, rearTireSize: v.size, version: 1, createdAt: c.createdAt })),
-        locations: [{ id: uid(500 + customers.indexOf(c)), customerId: c.id, label: 'Home', address: { line1: street, city, region: 'FL', postalCode: '33611', country: 'US' }, lat: point.lat, lng: point.lng, siteNotes: null, version: 1, createdAt: c.createdAt }],
+        locations: [{ id: uid(500 + customers.indexOf(c)), customerId: c.id, label: 'Home', address: { line1: street, city, region: 'FL', postalCode: '33611', country: 'US' }, lat: point.lat, lng: point.lng, h3r9: '8944c1a8c03ffff', siteNotes: null, version: 1, createdAt: c.createdAt }],
       };
     },
     createCustomer: ({ body }) => {

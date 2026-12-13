@@ -21,6 +21,7 @@
     "@lugsy/distributors-adapter": "workspace:*",
     "@lugsy/identity": "workspace:*",
     "@lugsy/jobs": "workspace:*",
+    "@lugsy/maps-adapter": "workspace:*",
     "@lugsy/messages": "workspace:*",
     "@lugsy/money": "workspace:*",
     "@lugsy/observability": "workspace:*",

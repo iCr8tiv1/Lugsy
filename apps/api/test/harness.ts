@@ -1,4 +1,5 @@
 import { createMemoryTenancy, type MemoryFixture } from '@lugsy/core/testing';
+import { testGeocoder } from '@lugsy/maps-adapter';
 import { createTestPaymentsProvider } from '@lugsy/payments-adapter';
 import { memoryStorage } from '@lugsy/storage-adapter';
 import { createTestDistributor, manualDistributor } from '@lugsy/distributors-adapter';
@@ -70,6 +71,8 @@ export function makeTestApp(overrides: Partial<ApiDeps> = {}) {
     identity,
     tenancy,
     payments: payments.provider,
+    completeTestCard: (secret, nowMs) => payments.completeTestCard(secret, nowMs),
+    geocoder: testGeocoder({ center: { lat: 42.35, lng: -71.05 }, radiusKm: 3 }),
     distributors: { manual: manualDistributor, test: distributor.distributor },
     storage,
     rateLimiter: createMemoryRateLimiter(),

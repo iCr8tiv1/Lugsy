@@ -3,7 +3,7 @@ import { getBookingPage, setBookingPage } from '@lugsy/booking';
 import { createTireOffer, listTireOffers, updateTireOffer } from '@lugsy/catalog';
 import type { ApiDeps } from '../deps';
 import { ApiError } from '../errors';
-import { bookingSite, bookingStatus, confirmBooking, createBooking, openWindows, pricedOffers, withBookingPage } from '../online-booking/flow';
+import { bookingSite, bookingStatus, completeTestCardForBooking, confirmBooking, createBooking, locateAddress, openWindows, pricedOffers, withBookingPage } from '../online-booking/flow';
 import type { createRouter } from '../router';
 import { bookingCount } from '../telemetry';
 
@@ -70,6 +70,14 @@ export function onlineBookingRoutes(route: ReturnType<typeof createRouter>, deps
     bookingCount.add(1, { outcome: booking.failureCode ? `failed:${booking.failureCode}` : booking.status });
     return booking;
   });
+
+  route(endpoints.geocodeBookingAddress, async ({ params, query }, ctx) =>
+    withBookingPage(deps, params.slug, ctx.correlationId, (tx) => locateAddress(tx, deps.geocoder ?? null, query)),
+  );
+
+  route(endpoints.completeTestCard, async ({ params, body }, ctx) =>
+    withBookingPage(deps, params.slug, ctx.correlationId, (tx) => completeTestCardForBooking(tx, deps.completeTestCard ?? null, params.bookingId, body.clientSecret, deps.now())),
+  );
 
   route(endpoints.getOnlineBooking, async ({ params }, ctx) => withBookingPage(deps, params.slug, ctx.correlationId, (tx) => bookingStatus(tx, params.bookingId)));
 }

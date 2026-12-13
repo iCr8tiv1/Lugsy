@@ -1,0 +1,640 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { BookingOffers, BookingSite, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
+import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
+import {
+  STEPS,
+  countdown,
+  failureText,
+  groupWindows,
+  money,
+  readEmail,
+  readPhone,
+  readTireSize,
+  refusal,
+  windowText,
+  type DayOfWindows,
+  type Step,
+} from './logic';
+
+/*
+ * A company's booking site: the customer picks tires for their vehicle, gives the address, picks a time,
+ * leaves their details and saves a card (saved, not charged). The time is held while they do the card.
+ * Shown only when the company has the booking_site flag on; the API flow underneath works either way.
+ * The card form is the payment provider's own (rule: LUGSY never sees card numbers). On staging the test
+ * provider is used, and its "form" is a button that saves a pretend card.
+ */
+
+type Site = BookingSite;
+type Offers = BookingOffers;
+type Offer = PricedOffer;
+type Created = CreatedOnlineBooking;
+type Status = OnlineBooking;
+type Located = GeocodedAddress;
+
+interface Saved {
+  bookingId: string;
+  clientSecret: string | null;
+  provider: string | null;
+  summary: Summary;
+}
+interface Summary {
+  tire: string;
+  count: number;
+  window: { start: string; end: string };
+  address: string;
+  totalCents: number;
+  textUpdates: boolean;
+  email: boolean;
+}
+
+const storageKey = (slug: string) => `lugsy.booking.${slug}`;
+const store = {
+  read(slug: string): Saved | null {
+    try {
+      const raw = sessionStorage.getItem(storageKey(slug));
+      return raw ? (JSON.parse(raw) as Saved) : null;
+    } catch {
+      return null;
+    }
+  },
+  write(slug: string, v: Saved | null) {
+    try {
+      if (v) sessionStorage.setItem(storageKey(slug), JSON.stringify(v));
+      else sessionStorage.removeItem(storageKey(slug));
+    } catch {
+      /* private mode: the booking still works, it just cannot survive a reload */
+    }
+  },
+};
+
+const codeOf = (e: unknown) => (e instanceof LugsyApiError ? e.code : undefined);
+const messageOf = (e: unknown, fallback: string) => {
+  if (e instanceof LugsyApiError) return e.problem?.detail ? `${e.problem.title}. ${e.problem.detail}` : (e.problem?.title ?? fallback);
+  return 'No connection. Check your internet and try again.';
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const YEARS = Array.from({ length: 2027 - 1990 + 1 }, (_, i) => 2027 - i);
+
+export function Booking({ slug, client, demo }: { slug: string; client: LugsyClient; demo: boolean }) {
+  const [site, setSite] = useState<{ kind: 'loading' } | { kind: 'missing' } | { kind: 'offline' } | { kind: 'ready'; site: Site }>({ kind: 'loading' });
+  const [step, setStep] = useState<Step>('vehicle');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [vehicle, setVehicle] = useState({ year: '', make: '', model: '', size: '' });
+  const [count, setCount] = useState(4);
+  const [offers, setOffers] = useState<Offers | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [address, setAddress] = useState({ line1: '', line2: '', city: '', region: '', postalCode: '', siteNotes: '' });
+  const [located, setLocated] = useState<Located | null>(null);
+  const [days, setDays] = useState<DayOfWindows[] | null>(null);
+  const [day, setDay] = useState(0);
+  const [slot, setSlot] = useState<{ start: string; end: string } | null>(null);
+  const [contact, setContact] = useState({ name: '', phone: '', email: '', textUpdates: false, marketingOk: false });
+  const [held, setHeld] = useState<{ booking: Created | Status; saved: Saved } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const createKey = useRef<{ payload: string; key: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The company, and a booking this tab already started (a reload during the card step).
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const s = await client.call('getBookingSite', { params: { slug } });
+        if (!live) return;
+        setSite({ kind: 'ready', site: s });
+        document.title = `Book tires · ${s.name}`;
+        const saved = store.read(slug);
+        if (!saved) return;
+        const b = await client.call('getOnlineBooking', { params: { slug, bookingId: saved.bookingId } }).catch(() => null);
+        if (!live || !b) return;
+        if (b.status === 'confirmed') {
+          setHeld({ booking: b, saved });
+          setStep('done');
+        } else if (b.status === 'awaiting_card' && saved.clientSecret) {
+          setHeld({ booking: b, saved });
+          setStep('card');
+        } else store.write(slug, null);
+      } catch (e) {
+        if (!live) return;
+        setSite(e instanceof LugsyApiError && e.status === 404 ? { kind: 'missing' } : { kind: 'offline' });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [client, slug]);
+
+  // A clock for the hold's countdown, only while a time is held.
+  useEffect(() => {
+    if (step !== 'card') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [step]);
+
+  // Moving between steps: start at the top and put focus on the step's heading for screen readers.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  const size = readTireSize(vehicle.size);
+  const s = site.kind === 'ready' ? site.site : null;
+  const timeZone = s?.timeZone ?? 'UTC';
+
+  function go(next: Step, message: string | null = null) {
+    setNotice(message);
+    setStep(next);
+  }
+
+  async function act(fn: () => Promise<void>, fallback = 'Something went wrong. Please try again.') {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await fn();
+    } catch (e) {
+      const r = refusal(codeOf(e), messageOf(e, fallback));
+      if (r.backTo) await reload(r.backTo);
+      go(r.backTo ?? step, r.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Fresh data for the step the customer is sent back to. */
+  async function reload(to: Step) {
+    if (to === 'tires' && size) {
+      const o = await client.call('listBookingOffers', { params: { slug }, query: { size, count } }).catch(() => null);
+      if (o) {
+        setOffers(o);
+        setOffer((cur) => o.items.find((i) => i.offerId === cur?.offerId) ?? null);
+      }
+    }
+    if (to === 'time') {
+      setSlot(null);
+      await loadWindows().catch(() => undefined);
+    }
+  }
+
+  async function loadWindows() {
+    const w = await client.call('listBookingWindows', { params: { slug }, query: { ...(size ? { size } : {}), days: Math.min(14, s?.horizonDays ?? 7) } });
+    const grouped = groupWindows(w.windows, w.timeZone, Date.now());
+    setDays(grouped);
+    setDay(0);
+  }
+
+  // Step handlers -----------------------------------------------------
+
+  const vehicleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!size) return setNotice('Enter the tire size from the side of your tire, like 225/65R17.');
+    void act(async () => {
+      const o = await client.call('listBookingOffers', { params: { slug }, query: { size, count } });
+      setOffers(o);
+      setOffer((cur) => o.items.find((i) => i.offerId === cur?.offerId) ?? null);
+      go('tires');
+    });
+  };
+
+  const addressSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void act(async () => {
+      const where = await client.call('geocodeBookingAddress', {
+        params: { slug },
+        query: { line1: address.line1, ...(address.line2.trim() ? { line2: address.line2 } : {}), city: address.city, region: address.region, postalCode: address.postalCode, country: 'US' },
+      });
+      if (!where.inServiceArea) {
+        setLocated(null);
+        setNotice(`Sorry, ${s?.name ?? 'this company'} does not come out to that address yet.`);
+        return;
+      }
+      setLocated(where);
+      await loadWindows();
+      go('time');
+    }, 'We could not check that address.');
+  };
+
+  const phone = readPhone(contact.phone);
+  const email = readEmail(contact.email);
+
+  const detailsSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!offer || !slot || !located || !size) return go('vehicle');
+    if (!phone) return setNotice('Enter a mobile number we can reach you on, like (813) 555-0142.');
+    if (email === null) return setNotice('That email address does not look right.');
+    const body = {
+      offerId: offer.offerId,
+      tireCount: count,
+      vehicle: { ...(vehicle.year ? { year: Number(vehicle.year) } : {}), make: vehicle.make.trim(), model: vehicle.model.trim(), tireSize: size },
+      location: {
+        address: { line1: address.line1.trim(), ...(address.line2.trim() ? { line2: address.line2.trim() } : {}), city: address.city.trim(), region: address.region.trim(), postalCode: address.postalCode.trim(), country: 'US' },
+        lat: located.lat,
+        lng: located.lng,
+        ...(address.siteNotes.trim() ? { siteNotes: address.siteNotes.trim() } : {}),
+      },
+      window: slot,
+      contact: { name: contact.name.trim(), phone, ...(email ? { email } : {}), textUpdates: contact.textUpdates },
+      marketingOk: Boolean(email) && contact.marketingOk,
+      quotedTotalCents: offer.totalCents,
+    };
+    // A retry of the same booking reuses its key, so a lost answer never holds two times.
+    const payload = JSON.stringify(body);
+    if (createKey.current?.payload !== payload) createKey.current = { payload, key: crypto.randomUUID() };
+    const idempotencyKey = createKey.current.key;
+    void act(async () => {
+      const created = await client.call('createOnlineBooking', { params: { slug }, body, idempotencyKey });
+      const saved: Saved = {
+        bookingId: created.id,
+        clientSecret: created.cardSetup?.clientSecret ?? null,
+        provider: created.cardSetup?.provider ?? null,
+        summary: { tire: `${offer.brand} ${offer.model}`, count, window: created.window, address: `${body.location.address.line1}, ${body.location.address.city}`, totalCents: created.totalCents, textUpdates: contact.textUpdates, email: Boolean(email) },
+      };
+      store.write(slug, saved);
+      setHeld({ booking: created, saved });
+      setFailed(null);
+      setNow(Date.now());
+      if (created.status === 'confirmed') go('done');
+      else go('card');
+    }, 'We could not hold that time.');
+  };
+
+  const saveTestCard = () =>
+    void act(async () => {
+      if (!held?.saved.clientSecret) return;
+      const id = held.saved.bookingId;
+      await client.call('completeTestCard', { params: { slug, bookingId: id }, body: { clientSecret: held.saved.clientSecret }, idempotencyKey: `test-card-${id}` });
+      // The provider may take a moment to report the card; ask a few times before giving up.
+      let result: Status | null = null;
+      for (let attempt = 0; attempt < 5 && !result; attempt += 1) {
+        try {
+          result = await client.call('confirmOnlineBooking', { params: { slug, bookingId: id }, idempotencyKey: `confirm-${id}-${attempt}` });
+        } catch (e) {
+          if (codeOf(e) !== 'booking.card_incomplete' || attempt === 4) throw e;
+          await sleep(1000);
+        }
+      }
+      if (!result) return;
+      setHeld({ booking: result, saved: held.saved });
+      if (result.status === 'confirmed') {
+        go('done');
+      } else {
+        store.write(slug, null);
+        setFailed(failureText(result.failureCode));
+      }
+    }, 'The card could not be saved.');
+
+  const startOver = () => {
+    store.write(slug, null);
+    setHeld(null);
+    setFailed(null);
+    setSlot(null);
+    createKey.current = null;
+    void act(async () => {
+      await loadWindows();
+      go('time');
+    });
+  };
+
+  // Rendering ---------------------------------------------------------
+
+  if (site.kind === 'loading') return <Shell name="" demo={demo}><div className="card center"><span className="spinner" aria-label="Loading" /></div></Shell>;
+  if (site.kind === 'missing') {
+    return (
+      <Shell name="Online booking" demo={demo}>
+        <div className="card hero"><h1>There is no booking page here</h1><p className="muted">Check the address you were given, or contact the company directly.</p></div>
+      </Shell>
+    );
+  }
+  if (site.kind === 'offline' || !s) {
+    return (
+      <Shell name="Online booking" demo={demo}>
+        <div className="card hero"><h1>We can’t reach the booking system</h1><p className="muted">Check your connection and reload the page.</p></div>
+      </Shell>
+    );
+  }
+  if (!s.website || !s.accepting) {
+    return (
+      <Shell name={s.name} demo={demo}>
+        <div className="card hero">
+          <h1>{s.website ? 'Not taking online bookings right now' : 'Online booking is coming soon'}</h1>
+          <p className="muted">Please contact {s.name} directly to book.</p>
+        </div>
+      </Shell>
+    );
+  }
+
+  const index = STEPS.findIndex((x) => x.key === step);
+  const left = held && 'expiresAt' in held.booking && held.booking.status === 'awaiting_card' ? countdown(held.booking.expiresAt, now) : null;
+
+  return (
+    <Shell
+      name={s.name}
+      demo={demo}
+      nav={
+        step === 'done' ? undefined : (
+          <ol className="stepper" aria-label="Booking steps">
+            {STEPS.map((x, i) => (
+              <li key={x.key} className={i < index ? 'past' : i === index ? 'now' : ''} aria-current={i === index ? 'step' : undefined}>
+                <span className="bar" aria-hidden />
+                <span className="lbl">{x.label}</span>
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    >
+      <section className="card hero book">
+        {notice && <p className="notice" role="alert">{notice}</p>}
+
+        {step === 'vehicle' && (
+          <form onSubmit={vehicleSubmit} noValidate>
+            <h1 ref={heading} tabIndex={-1}>Book tires, fitted where you are</h1>
+            <p className="muted">We come to your home or work and fit new tires on the spot.</p>
+            <div className="row3">
+              <Field label="Year">
+                <select value={vehicle.year} onChange={(e) => setVehicle({ ...vehicle, year: e.target.value })}>
+                  <option value="">Any</option>
+                  {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+                </select>
+              </Field>
+              <Field label="Make"><input required autoComplete="off" value={vehicle.make} placeholder="Toyota" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, make: e.target.value })} /></Field>
+              <Field label="Model"><input required autoComplete="off" value={vehicle.model} placeholder="RAV4" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, model: e.target.value })} /></Field>
+            </div>
+            <Field label="Tire size" hint={size ? `We read that as ${size}.` : 'Printed on the side of your tire, like 225/65R17.'}>
+              <input required inputMode="text" autoCapitalize="characters" autoComplete="off" value={vehicle.size} placeholder="225/65R17" aria-invalid={vehicle.size !== '' && !size} onChange={(e) => setVehicle({ ...vehicle, size: e.target.value })} />
+            </Field>
+            <SizeHint />
+            <fieldset className="field">
+              <legend>How many tires?</legend>
+              <div className="chips">
+                {[1, 2, 3, 4].map((n) => (
+                  <button key={n} type="button" className={`chip${count === n ? ' on' : ''}`} aria-pressed={count === n} onClick={() => setCount(n)}>{n}</button>
+                ))}
+              </div>
+            </fieldset>
+            <Actions busy={busy} disabled={!vehicle.make.trim() || !vehicle.model.trim() || !size} label="See tires" />
+          </form>
+        )}
+
+        {step === 'tires' && offers && (
+          <div>
+            <h1 ref={heading} tabIndex={-1}>Pick your tires</h1>
+            <p className="muted">{count} × {offers.size}. Prices include fitting, valves, disposal of the old tires and the mobile visit.</p>
+            {offers.items.length === 0 ? (
+              <div className="empty">
+                <p><strong>No tires in {offers.size} online right now.</strong></p>
+                <p className="muted">Check the size, or contact {s.name} and they can order them for you.</p>
+              </div>
+            ) : (
+              <div className="options" role="radiogroup" aria-label="Tires">
+                {offers.items.map((o) => (
+                  <button key={o.offerId} type="button" role="radio" aria-checked={offer?.offerId === o.offerId} className={`option${offer?.offerId === o.offerId ? ' on' : ''}`} onClick={() => setOffer(o)}>
+                    <span className="opt-main">
+                      <span className="opt-title">{o.brand} {o.model}</span>
+                      <span className="opt-sub">{SEASON[o.season] ?? o.season} · {money(o.unitPriceCents, offers.currency)} a tire</span>
+                    </span>
+                    <span className="opt-price">{money(o.totalCents, offers.currency)}<small>total</small></span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {offer && <Breakdown offer={offer} currency={offers.currency} />}
+            <Actions busy={busy} disabled={!offer} label="Continue" onNext={() => go('address')} onBack={() => go('vehicle')} />
+          </div>
+        )}
+
+        {step === 'address' && (
+          <form onSubmit={addressSubmit} noValidate>
+            <h1 ref={heading} tabIndex={-1}>Where is the vehicle?</h1>
+            <p className="muted">Your driveway, a parking lot or your workplace: anywhere with room to work beside the car.</p>
+            <Field label="Street address"><input required autoComplete="address-line1" value={address.line1} maxLength={120} onChange={(e) => setAddress({ ...address, line1: e.target.value })} /></Field>
+            <Field label="Apartment, suite or building" optional><input autoComplete="address-line2" value={address.line2} maxLength={120} onChange={(e) => setAddress({ ...address, line2: e.target.value })} /></Field>
+            <div className="row3 addr">
+              <Field label="City"><input required autoComplete="address-level2" value={address.city} maxLength={80} onChange={(e) => setAddress({ ...address, city: e.target.value })} /></Field>
+              <Field label="State"><input required autoComplete="address-level1" value={address.region} maxLength={40} placeholder="FL" onChange={(e) => setAddress({ ...address, region: e.target.value })} /></Field>
+              <Field label="ZIP"><input required autoComplete="postal-code" inputMode="numeric" value={address.postalCode} maxLength={12} onChange={(e) => setAddress({ ...address, postalCode: e.target.value })} /></Field>
+            </div>
+            <Field label="Notes for the technician" optional hint="Gate code, which parking spot, anything that helps them find the car.">
+              <textarea rows={2} value={address.siteNotes} maxLength={500} onChange={(e) => setAddress({ ...address, siteNotes: e.target.value })} />
+            </Field>
+            {demo && <p className="demo-hint">Demo: any address with a Tampa ZIP code (335xx or 336xx) is in the service area.</p>}
+            <Actions busy={busy} disabled={!address.line1.trim() || !address.city.trim() || !address.region.trim() || !address.postalCode.trim()} label="Find times" onBack={() => go('tires')} />
+          </form>
+        )}
+
+        {step === 'time' && (
+          <div>
+            <h1 ref={heading} tabIndex={-1}>When suits you?</h1>
+            <p className="muted">The technician arrives during the window you pick. Times are {zoneName(timeZone)}.</p>
+            {days === null ? (
+              <div className="center"><span className="spinner" aria-label="Loading times" /></div>
+            ) : days.length === 0 ? (
+              <div className="empty"><p><strong>No times left in the next {s.horizonDays} days.</strong></p><p className="muted">Contact {s.name} and they will find you a time.</p></div>
+            ) : (
+              <>
+                <div className="days" role="tablist" aria-label="Day">
+                  {days.map((d, i) => (
+                    <button key={d.day} type="button" role="tab" aria-selected={day === i} className={`day${day === i ? ' on' : ''}`} onClick={() => setDay(i)}>
+                      <span className="day-w">{d.short}</span>
+                      <span className="day-d">{d.day.slice(8).replace(/^0/, '')}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="day-label">{days[day]?.label}</p>
+                <div className="slots" role="radiogroup" aria-label={`Times on ${days[day]?.label ?? ''}`}>
+                  {days[day]?.windows.map((w) => (
+                    <button key={w.start} type="button" role="radio" aria-checked={slot?.start === w.start} className={`slot${slot?.start === w.start ? ' on' : ''}`} onClick={() => setSlot({ start: w.start, end: w.end })}>{w.label}</button>
+                  ))}
+                </div>
+              </>
+            )}
+            <Actions busy={busy} disabled={!slot} label="Continue" onNext={() => go('details')} onBack={() => go('address')} />
+          </div>
+        )}
+
+        {step === 'details' && offer && slot && (
+          <form onSubmit={detailsSubmit} noValidate>
+            <h1 ref={heading} tabIndex={-1}>Your details</h1>
+            <Field label="Name"><input required autoComplete="name" value={contact.name} maxLength={120} onChange={(e) => setContact({ ...contact, name: e.target.value })} /></Field>
+            <Field label="Mobile number" hint="So the technician can reach you on the day.">
+              <input required type="tel" autoComplete="tel" value={contact.phone} aria-invalid={contact.phone !== '' && !phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} />
+            </Field>
+            <Field label="Email" optional hint="For your receipt.">
+              <input type="email" autoComplete="email" value={contact.email} aria-invalid={email === null} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
+            </Field>
+            <label className="check">
+              <input type="checkbox" checked={contact.textUpdates} onChange={(e) => setContact({ ...contact, textUpdates: e.target.checked })} />
+              <span><strong>Text me updates about this booking</strong><br /><span className="muted">Confirmation, when the technician is on the way, and when it’s done. Message and data rates may apply.</span></span>
+            </label>
+            {email && (
+              <label className="check">
+                <input type="checkbox" checked={contact.marketingOk} onChange={(e) => setContact({ ...contact, marketingOk: e.target.checked })} />
+                <span>Email me occasional offers from {s.name}</span>
+              </label>
+            )}
+            <dl className="summary">
+              <div><dt>Tires</dt><dd>{count} × {offer.brand} {offer.model}</dd></div>
+              <div><dt>Where</dt><dd>{address.line1}, {address.city}</dd></div>
+              <div><dt>When</dt><dd>{windowText(slot, timeZone, Date.now())}</dd></div>
+              <div className="total"><dt>Total</dt><dd>{money(offer.totalCents, s.currency)}</dd></div>
+            </dl>
+            <p className="fine">Next you’ll save a card. It is not charged now: you pay after the tires are fitted.</p>
+            <Actions busy={busy} disabled={!contact.name.trim() || !phone || email === null} label="Hold this time" onBack={() => go('time')} />
+          </form>
+        )}
+
+        {step === 'card' && held && (
+          <div>
+            <h1 ref={heading} tabIndex={-1}>{failed ? 'Not booked' : 'Save a card to finish'}</h1>
+            {failed ? (
+              <>
+                <p className="muted">{failed}</p>
+                <Actions busy={busy} label="Pick a new time" onNext={startOver} />
+              </>
+            ) : left === null ? (
+              <>
+                <p className="muted">{failureText('expired')}</p>
+                <Actions busy={busy} label="Pick a new time" onNext={startOver} />
+              </>
+            ) : (
+              <>
+                <p className="hold" aria-live="off">
+                  <span>We’re holding <strong>{windowText(held.saved.summary.window, timeZone, now)}</strong> for you</span>
+                  <span className="clock" aria-label={`${left} minutes left`}>{left}</span>
+                </p>
+                <p className="muted">Your card is saved, not charged. You pay {money(held.saved.summary.totalCents, s.currency)} after the tires are fitted.</p>
+                {held.saved.provider === 'test' ? (
+                  <div className="testcard">
+                    <p className="testcard-tag">Test payments</p>
+                    <p>This site uses the test payment provider, so no card details are asked for and no money moves. The button saves a pretend card.</p>
+                    <button type="button" className="btn primary wide" disabled={busy} onClick={saveTestCard}>{busy ? 'Saving…' : 'Save test card and book'}</button>
+                  </div>
+                ) : (
+                  <div className="empty">
+                    <p><strong>Card payments are not set up on this site yet.</strong></p>
+                    <p className="muted">Your time is held for a few minutes. Contact {s.name} to finish booking.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {step === 'done' && held && (
+          <div className="done">
+            <span className="tick" aria-hidden>✓</span>
+            <h1 ref={heading} tabIndex={-1}>You’re booked</h1>
+            <p className="when big">{windowText(held.saved.summary.window, timeZone, Date.now())}</p>
+            <dl className="summary">
+              <div><dt>Tires</dt><dd>{held.saved.summary.count} × {held.saved.summary.tire}</dd></div>
+              <div><dt>Where</dt><dd>{held.saved.summary.address}</dd></div>
+              <div className="total"><dt>You pay after fitting</dt><dd>{money(held.saved.summary.totalCents, s.currency)}</dd></div>
+            </dl>
+            <p className="muted">
+              {held.saved.summary.textUpdates
+                ? 'We’ll text you a link to follow your technician on the day.'
+                : held.saved.summary.email
+                  ? 'We’ll email you a link to follow your technician on the day.'
+                  : `${s.name} will call you if anything changes.`}
+            </p>
+            <button
+              type="button"
+              className="btn link"
+              onClick={() => {
+                store.write(slug, null);
+                location.reload();
+              }}
+            >
+              Book another vehicle
+            </button>
+          </div>
+        )}
+      </section>
+
+      <footer className="foot">
+        {demo ? 'A demo company: nothing is really booked and no card is used.' : 'Card details go to the payment provider, never to us.'}
+        <br />
+        Powered by LUGSY
+      </footer>
+    </Shell>
+  );
+}
+
+const SEASON: Record<string, string> = { all_season: 'All-season', all_weather: 'All-weather', summer: 'Summer', winter: 'Winter', all_terrain: 'All-terrain' };
+
+function zoneName(timeZone: string) {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value;
+  return name ? `in ${name.replace(/ (Standard|Daylight) /, ' ')}` : `in ${timeZone}`;
+}
+
+function Shell({ name, demo, nav, children }: { name: string; demo: boolean; nav?: ReactNode; children: ReactNode }) {
+  return (
+    <main className="page">
+      <header className={`top${nav ? ' with-nav' : ''}`}>
+        <div className="top-row">
+          <span className="brand">{name}</span>
+          {demo && <span className="tag">Demo</span>}
+        </div>
+        {nav}
+      </header>
+      {children}
+    </main>
+  );
+}
+
+function Field({ label, hint, optional, children }: { label: string; hint?: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}{optional && <span className="opt"> (optional)</span>}</span>
+      {children}
+      {hint && <span className="hint">{hint}</span>}
+    </label>
+  );
+}
+
+function Actions({ busy, disabled, label, onNext, onBack }: { busy: boolean; disabled?: boolean; label: string; onNext?: () => void; onBack?: () => void }) {
+  return (
+    <div className="actions">
+      {onBack && <button type="button" className="btn ghost" onClick={onBack} disabled={busy}>Back</button>}
+      <button type={onNext ? 'button' : 'submit'} className="btn primary" disabled={busy || disabled} onClick={onNext}>
+        {busy ? <span className="spinner small" aria-label="Working" /> : label}
+      </button>
+    </div>
+  );
+}
+
+function Breakdown({ offer, currency }: { offer: Offer; currency: string }) {
+  const lines = useMemo(() => offer.lines.filter((l) => l.kind !== 'tax'), [offer]);
+  return (
+    <details className="breakdown">
+      <summary>What’s included in {money(offer.totalCents, currency)}</summary>
+      <table>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.code + l.description}><td>{l.description}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</td><td>{money(l.totalCents, currency)}</td></tr>
+          ))}
+          <tr><td>Tax</td><td>{money(offer.taxCents, currency)}</td></tr>
+          <tr className="total"><td>Total</td><td>{money(offer.totalCents, currency)}</td></tr>
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/** Where to find the size: a tire's sidewall with the size picked out. */
+function SizeHint() {
+  // A shallow slice of sidewall: an arc of radius 400 across the box, with the size printed along it.
+  const arc = 'M10 76 A400 400 0 0 1 310 76';
+  return (
+    <svg className="size-hint" viewBox="0 0 320 84" role="img" aria-label="The size is printed on the tire's sidewall, for example 225/65R17">
+      <path d={arc} fill="none" stroke="#112842" strokeWidth="30" strokeLinecap="round" />
+      <path id="lugsy-sidewall" d="M10 80 A400 400 0 0 1 310 80" fill="none" />
+      <text fontSize="10" fontWeight="600" letterSpacing="1.2" fill="#8b97a6" textAnchor="middle"><textPath href="#lugsy-sidewall" startOffset="17%">ALL SEASON</textPath></text>
+      <text fontSize="14" fontWeight="700" letterSpacing="1" fill="#fff" textAnchor="middle"><textPath href="#lugsy-sidewall" startOffset="50%">225/65R17</textPath></text>
+      <text fontSize="10" fontWeight="600" letterSpacing="1.2" fill="#8b97a6" textAnchor="middle"><textPath href="#lugsy-sidewall" startOffset="83%">98H</textPath></text>
+      <path d="M128 30 h64" stroke="#5c9cff" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}

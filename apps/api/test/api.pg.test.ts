@@ -4,7 +4,7 @@
  */
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Board, DispatchSettings, JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
+import { Board, DispatchSettings, JobException, SupplierOrder, DistributorAccount, StockLocation, OnHand, Invitation, Member, MyInvitations, MyOrganization, Organization, BookingOffers, BookingPage, BookingSite, BookingWindows, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, TireOffer, CreatePaymentResponse, Customer, CustomerDetail, CustomerPage, Job, JobLedger, JobPage, JobSite, Location, Payment, PaymentAccount, ProblemDetails, Quote, RuleSetVersion, RuleSetVersionList, Vehicle } from '@lugsy/contracts';
 import { createPgTenancy } from '@lugsy/core';
 import { localDay, nextDay, windowGrid } from '@lugsy/dispatch';
 import { signWebhook } from '@lugsy/payments-adapter';
@@ -402,7 +402,10 @@ describe('online booking', () => {
   });
 
   it('shows the page, priced tires and open windows to anyone, and nothing for an unknown address', async () => {
-    expect(BookingSite.parse(await (await pub('GET', base)).json())).toMatchObject({ name: 'Echo Online Tires', accepting: true, timeZone: zone, windowMinutes: 120 });
+    expect(BookingSite.parse(await (await pub('GET', base)).json())).toMatchObject({ name: 'Echo Online Tires', accepting: true, timeZone: zone, windowMinutes: 120, website: false });
+    // The booking website is behind the booking_site flag; the API flow is not.
+    await owner.query("update core.feature_flags set allow_orgs = array_append(allow_orgs, $1::uuid) where key = 'booking_site'", [org]);
+    expect(BookingSite.parse(await (await pub('GET', base)).json()).website).toBe(true);
     expect(await codeOf(await pub('GET', '/v1/public/booking/nobody-here'))).toBe('booking.page_not_found');
 
     const offers = BookingOffers.parse(await (await pub('GET', `${base}/offers?size=225/65R17&count=4`)).json());
@@ -531,6 +534,37 @@ describe('online booking', () => {
     const outcome = OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${created.id}/confirm`, undefined, 'ob-conf-041')).json());
     expect(outcome).toMatchObject({ status: 'failed', failureCode: 'price_changed' });
     expect(await count('select count(*)::int n from jobs.jobs where org_id = $1 and total_cents <> $2', [org, total])).toBe(0);
+  });
+
+  it('finds addresses for the booking site, and lets a staging page finish only its own test card', async () => {
+    const street = { line1: '1 City Hall Sq', city: 'Boston', region: 'MA', postalCode: '02201' };
+    const found = GeocodedAddress.parse(await (await pub('GET', `${base}/geocode?${new URLSearchParams(street)}`)).json());
+    expect(found).toMatchObject({ precision: 'street', inServiceArea: true });
+    expect(Math.abs(found.lat - 42.35)).toBeLessThan(0.03);
+    expect((await pub('GET', `${base}/geocode?${new URLSearchParams({ ...street, line1: '' })}`)).status).toBe(422);
+    expect(await codeOf(await pub('GET', `/v1/public/booking/nobody-here/geocode?${new URLSearchParams(street)}`))).toBe('booking.page_not_found');
+
+    // A window on the next day, so this booking does not compete with the ones above.
+    const next = windowGrid(nextDay(day), 1, 120, zone)[4] ?? { start: 0, end: 0 };
+    const slot = { start: new Date(next.start).toISOString(), end: new Date(next.end).toISOString() };
+    expect((await send('POST', '/v1/shifts', 'owner', org, { userId: ids.tech, start: slot.start, end: slot.end }, 'ob-shift-02')).status).toBe(201);
+    // The price list changed in the test above: quote what the page shows now.
+    const now = BookingOffers.parse(await (await pub('GET', `${base}/offers?size=225/65R17&count=4`)).json()).items[0]?.totalCents ?? 0;
+    const mineRes = await pub('POST', `${base}/bookings`, booking(0, { window: slot, location: { ...location, lat: found.lat, lng: found.lng }, contact: { ...contact, phone: '+16175550177' }, quotedTotalCents: now }), 'ob-book-060');
+    const mineBody: unknown = await mineRes.json();
+    expect([mineRes.status, mineBody]).toMatchObject([201, {}]);
+    const mine = CreatedOnlineBooking.parse(mineBody);
+    expect(await codeOf(await pub('POST', `${base}/bookings`, booking(0, { window: slot, contact: { ...contact, phone: '+16175550178' }, quotedTotalCents: now }), 'ob-book-061'))).toBe('booking.window_unavailable');
+    const secret = mine.cardSetup?.clientSecret ?? '';
+
+    // Someone else's booking id, or a made-up secret, finishes nothing.
+    const otherBooking = (await owner.query<{ id: string }>("select id from booking.online_bookings where org_id = $1 and id <> $2 and status = 'confirmed' limit 1", [org, mine.id])).rows[0]?.id ?? '';
+    expect(await codeOf(await pub('POST', `${base}/bookings/${otherBooking}/test-card`, { clientSecret: secret }, 'ob-card-001'))).toBe('booking.not_found');
+    expect(await codeOf(await pub('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: 'test_seti_nothing_secret_test' }, 'ob-card-002'))).toBe('booking.not_found');
+    expect(await codeOf(await pub('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-060'))).toBe('booking.card_incomplete');
+
+    expect((await (await pub('POST', `${base}/bookings/${mine.id}/test-card`, { clientSecret: secret }, 'ob-card-003')).json()) as unknown).toEqual({ saved: true });
+    expect(OnlineBooking.parse(await (await pub('POST', `${base}/bookings/${mine.id}/confirm`, undefined, 'ob-conf-061')).json()).status).toBe('confirmed');
   });
 
   it('keeps another organization out of the bookings, and a disabled page answers like a missing one', async () => {

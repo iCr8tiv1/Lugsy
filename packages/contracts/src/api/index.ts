@@ -49,6 +49,8 @@ import {
   updateOrganization,
 } from './organizations';
 import {
+  completeTestCard,
+  geocodeBookingAddress,
   confirmOnlineBooking,
   createOnlineBooking,
   createTireOffer,
@@ -68,6 +70,8 @@ import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, lis
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  completeTestCard,
+  geocodeBookingAddress,
   listTechnicians,
   getMyAccess,
   getTracking,
