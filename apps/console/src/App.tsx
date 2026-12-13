@@ -65,7 +65,7 @@ export function App() {
     })();
   }, [start]);
 
-  if (booting) return <div className="signin"><span className="spin" aria-label="Loading" /></div>;
+  if (booting) return <main className="signin"><span className="spin" aria-label="Loading" /></main>;
   if (!session) return <SignIn problem={problem} onSignIn={async (email, password) => {
     try {
       await auth!.signIn(email, password);
@@ -99,7 +99,7 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
   if (!org) return <Note title="You are not part of a company yet" onSignOut={onSignOut}>Accept your invitation in the technician app, or ask your office to invite this email.</Note>;
   if (!org.flags.includes('console')) return <Note title="The console is not switched on for your company yet" onSignOut={onSignOut} orgs={orgs} org={org} onOrg={setOrgId}>LUGSY is rolling the console out company by company. Your team can keep working in the technician app meanwhile.</Note>;
   if (!access.data) {
-    return access.error ? <Note title="Could not load your access" onSignOut={onSignOut}>{access.error}</Note> : <div className="signin"><span className="spin" aria-label="Loading" /></div>;
+    return access.error ? <Note title="Could not load your access" onSignOut={onSignOut}>{access.error}</Note> : <main className="signin"><span className="spin" aria-label="Loading" /></main>;
   }
 
   const permissions = new Set<string>(access.data.permissions);
@@ -109,10 +109,21 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
 
   return (
     <Ctx.Provider value={ctx}>
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
       <header className="top">
         <div className="brand"><Mark /><b>LUGSY</b><span>Console</span></div>
         <nav className="nav" aria-label="Sections">
-          {allowed.map((s) => <a key={s.id} href={`#${s.id}`} aria-current={current?.id === s.id ? 'page' : undefined}>{s.label}</a>)}
+          {allowed.map((s) => (
+            <a
+              key={s.id}
+              href={`#${s.id}`}
+              aria-current={current?.id === s.id ? 'page' : undefined}
+              // On a phone the sections scroll sideways: keep the open one in view.
+              ref={current?.id === s.id ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
+            >
+              {s.label}
+            </a>
+          ))}
         </nav>
         <div className="who">
           {orgs.length > 1 ? (
@@ -121,22 +132,26 @@ function Signed({ session, onSignOut }: { session: Session; onSignOut: () => voi
           <button className="btn" onClick={onSignOut}>{session.demo ? 'Leave demo' : 'Sign out'}</button>
         </div>
       </header>
-      {session.demo && <div className="page" style={{ paddingBottom: 0 }}><div className="banner">A demo company with made-up customers. Changes last until you reload.</div></div>}
-      {current ? <div key={`${org.id}-${current.id}`}>{current.render()}</div> : <Note title="Nothing to show for your role" onSignOut={onSignOut}>Your role in {org.name} does not include the console's sections.</Note>}
+      <main id="main" tabIndex={-1}>
+        {session.demo && <div className="page" style={{ paddingBottom: 0 }}><div className="banner">A demo company with made-up customers. Changes last until you reload.</div></div>}
+        {current ? <div key={`${org.id}-${current.id}`}>{current.render()}</div> : <Note inside title="Nothing to show for your role" onSignOut={onSignOut}>Your role in {org.name} does not include the console's sections.</Note>}
+      </main>
       <Toasts />
     </Ctx.Provider>
   );
 }
 
-function Note({ title, children, onSignOut, orgs, org, onOrg }: { title: string; children: React.ReactNode; onSignOut: () => void; orgs?: MyOrganization[]; org?: MyOrganization; onOrg?: (id: string) => void }) {
+function Note({ title, children, onSignOut, orgs, org, onOrg, inside }: { title: string; children: React.ReactNode; onSignOut: () => void; orgs?: MyOrganization[]; org?: MyOrganization; onOrg?: (id: string) => void; inside?: boolean }) {
+  // Shown alone, it is the page's main content; inside the console it sits in the shell's <main>.
+  const Wrap = inside ? 'div' : 'main';
   return (
-    <div className="signin">
+    <Wrap className="signin">
       <div className="brand" style={{ color: 'var(--navy)' }}><Mark /><b>LUGSY</b></div>
       <h1>{title}</h1>
       <p className="muted">{children}</p>
       {orgs && orgs.length > 1 && org && onOrg && <label className="field">Company<select className="input" value={org.id} onChange={(e) => onOrg(e.target.value)}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
       <button className="btn" onClick={onSignOut}>Sign out</button>
-    </div>
+    </Wrap>
   );
 }
 
@@ -146,7 +161,7 @@ function SignIn({ problem, onSignIn, onDemo }: { problem: string | null; onSignI
   const [error, setError] = useState(problem);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="signin">
+    <main className="signin">
       <div className="brand" style={{ color: 'var(--navy)' }}><Mark /><b>LUGSY</b><span style={{ color: 'var(--ink-2)', borderColor: 'var(--line-2)' }}>Console</span></div>
       <h1>Sign in to your office</h1>
       {auth ? (
@@ -164,7 +179,7 @@ function SignIn({ problem, onSignIn, onDemo }: { problem: string | null; onSignI
       ) : <p className="muted">This preview is not connected to a LUGSY account.</p>}
       <button className="btn" onClick={onDemo}>Try the demo company</button>
       <p className="muted small">New to LUGSY? Accept your invitation in the technician app first, then sign in here with the same account.</p>
-    </div>
+    </main>
   );
 }
 

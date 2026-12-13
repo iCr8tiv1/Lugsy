@@ -18,12 +18,18 @@ import {
   createDistributorAccount,
   createStockLocation,
   flagLateOrders,
+  listSupplierOrders,
   onHand,
   orderTiresForJob,
   receiveSupplierOrder,
   type DistributorPort,
 } from '../src/public';
 
+/** The rows of a page; a refused cursor fails the test. */
+const items = <T>(r: { ok: true; items: T[] } | { ok: false; reason: string }): T[] => {
+  if (!r.ok) throw new Error(r.reason);
+  return r.items;
+};
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
 const owner = new pg.Pool({ connectionString: url, max: 8 });
@@ -167,7 +173,7 @@ describe('ordering and receiving', () => {
     const jobId = await bookedJob(false, 7);
     expect(await as('boss', (tx) => orderTiresForJob(tx, distributors, jobId))).toEqual({ ok: false, reason: 'unmatched', lines: 1 });
     expect(await as('boss', (tx) => orderTiresForJob(tx, distributors, jobId))).toEqual({ ok: false, reason: 'unmatched', lines: 1 });
-    const open = await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }));
+    const open = await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }).then(items));
     expect(open.map((e) => [e.code, e.details])).toEqual([['tires_unmatched', { lines: 1 }]]);
   });
 });
@@ -179,11 +185,11 @@ describe('deadlines and cancellations', () => {
     await owner.query("update supply.supplier_orders set confirm_by = now() - interval '2 hours', receive_by = now() - interval '1 hour' where id = $1", [order.id]);
     expect(await as('boss', (tx) => flagLateOrders(tx))).toBeGreaterThanOrEqual(1);
     expect(await as('boss', (tx) => flagLateOrders(tx))).toBe(0);
-    const late = await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }));
+    const late = await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }).then(items));
     expect(late.map((e) => [e.code, e.details])).toEqual([['tires_late', { orderId: order.id, stage: 'receive' }]]);
     ok(await as('tech', (tx, p) => receiveSupplierOrder(tx, order.id, [{ productId: product.id, quantity: 4 }], p.userId)));
-    expect(await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }))).toEqual([]);
-    expect((await as('boss', (tx) => listExceptions(tx, { status: 'resolved', jobId }))).map((e) => e.code)).toEqual(['tires_late']);
+    expect(await as('boss', (tx) => listExceptions(tx, { status: 'open', jobId }).then(items))).toEqual([]);
+    expect((await as('boss', (tx) => listExceptions(tx, { status: 'resolved', jobId }).then(items))).map((e) => e.code)).toEqual(['tires_late']);
   });
 
   it('cancels an order with the distributor, and cancels a cancelled job’s order automatically', async () => {
@@ -226,5 +232,21 @@ describe('deadlines and cancellations', () => {
   it('keeps one organization’s orders and stock away from another', async () => {
     expect(await as('boss', (tx) => onHand(tx, null), other)).toEqual([]);
     expect((await as('boss', (tx) => tx.query('select id from supply.supplier_orders'), other)).rows).toEqual([]);
+  });
+
+  it('pages through orders newest first without gaps or repeats, and refuses a forged cursor', async () => {
+    const all = await as('boss', (tx) => listSupplierOrders(tx, { limit: 200 }).then(items));
+    expect(all.length).toBeGreaterThan(2);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < all.length + 1; i += 1) {
+      const page = await as('boss', (tx) => listSupplierOrders(tx, { limit: 2, ...(cursor ? { cursor } : {}) }));
+      if (!page.ok) throw new Error(page.reason);
+      seen.push(...page.items.map((o) => o.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect(seen).toEqual(all.map((o) => o.id));
+    expect(await as('boss', (tx) => listSupplierOrders(tx, { limit: 2, cursor: 'not-a-cursor' }))).toEqual({ ok: false, reason: 'bad_cursor' });
   });
 });

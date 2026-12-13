@@ -1,5 +1,5 @@
 import type { JobException } from '@lugsy/contracts';
-import { emit, type Tx } from '@lugsy/core';
+import { decodeCursor, emit, encodeCursor, type Tx } from '@lugsy/core';
 
 /*
  * Problems on a job that need someone: tires late, a tire the catalog cannot identify, and the field
@@ -28,12 +28,23 @@ export async function openException(tx: Tx, jobId: string, code: JobException['c
   return toException(open.rows[0] as Row);
 }
 
-export async function listExceptions(tx: Tx, query: { status: JobException['status']; jobId?: string | undefined }): Promise<JobException[]> {
+export async function listExceptions(
+  tx: Tx,
+  query: { status: JobException['status']; jobId?: string | undefined; limit?: number; cursor?: string | undefined },
+): Promise<{ ok: true; items: JobException[]; nextCursor: string | null } | { ok: false; reason: 'bad_cursor' }> {
+  const after = decodeCursor(query.cursor);
+  if (query.cursor && !after) return { ok: false, reason: 'bad_cursor' };
+  const limit = query.limit ?? 100;
   const { rows } = await tx.query<Row>(
-    `select ${COLUMNS} from jobs.exceptions where status = $1 and ($2::uuid is null or job_id = $2::uuid) order by created_at desc, id limit 200`,
-    [query.status, query.jobId ?? null],
+    `select ${COLUMNS} from jobs.exceptions
+      where status = $1 and ($2::uuid is null or job_id = $2::uuid)
+        and ($3::timestamptz is null or (created_at, id) < ($3::timestamptz, $4::uuid))
+      order by created_at desc, id desc limit $5`,
+    [query.status, query.jobId ?? null, after?.[0] ?? null, after?.[1] ?? null, limit + 1],
   );
-  return rows.map(toException);
+  const page = rows.slice(0, limit).map(toException);
+  const last = page.at(-1);
+  return { ok: true, items: page, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null };
 }
 
 export type ResolveResult = { ok: true; exception: JobException } | { ok: false; reason: 'not_found' } | { ok: false; reason: 'not_open'; status: string } | { ok: false; reason: 'version_conflict'; currentVersion: number };

@@ -84,7 +84,7 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
               <div className="stop">
                 <div className={`stop-num ${finished ? 'done' : ''}`}>{stop.sequence}</div>
                 <div>
-                  <h3 className="h">{vehicleName(site, `Stop in ${stop.city}`)}</h3>
+                  <h2 className="h">{vehicleName(site, `Stop in ${stop.city}`)}</h2>
                   <div className="muted small">{timeWindow(stop.window, day.timeZone)}{stop.late ? ' · running late' : ''}</div>
                   <div className="small" style={{ marginTop: 4 }}>{tires}{site?.location ? ` · ${site.location.address.line1}` : ` · ${stop.city}`}</div>
                   <div className="chips">
@@ -103,7 +103,7 @@ export function Today({ openJob }: { openJob: (jobId: string) => void }) {
             <div className="section-title">Also assigned today</div>
             {day.otherJobs.map((j) => (
               <button key={j.jobId} className="card" onClick={() => openJob(j.jobId)}>
-                <div className="stop"><div className="stop-num">+</div><div><h3 className="h">{vehicleName(state.sites[j.jobId], 'Added job')}</h3><div className="muted small">{timeWindow(j.window, day.timeZone)}</div></div><Chevron className="chevron" /></div>
+                <div className="stop"><div className="stop-num">+</div><div><h2 className="h">{vehicleName(state.sites[j.jobId], 'Added job')}</h2><div className="muted small">{timeWindow(j.window, day.timeZone)}</div></div><Chevron className="chevron" /></div>
               </button>
             ))}
           </>

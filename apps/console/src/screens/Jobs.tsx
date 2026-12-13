@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { JobStatus } from '@lugsy/contracts';
+import type { JobStatus } from '@lugsy/contracts';
+import { JOB_STATUSES } from '@lugsy/contracts/light';
 import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useLoad, windowText } from '../components/ui';
 import { JobPanel, zonedToUtc } from './JobPanel';
 import { NewJob } from './NewJob';
@@ -34,7 +35,7 @@ export function Jobs() {
           </select>
           <select className="input" style={{ width: 170 }} value={status} onChange={(e) => { setStatus(e.target.value); setCursor(undefined); }} aria-label="Status">
             <option value="">Every status</option>
-            {JobStatus.options.filter((s) => s !== 'draft').map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+            {JOB_STATUSES.filter((s) => s !== 'draft').map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
           <label className="check"><input type="checkbox" checked={who === 'none'} onChange={(e) => { setWho(e.target.checked ? 'none' : ''); setCursor(undefined); }} />Unassigned only</label>
         </div>
@@ -42,7 +43,7 @@ export function Jobs() {
       <Loading state={jobs}>
         {() => (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Jobs">
               <table>
                 <thead><tr><th>When</th><th>Status</th><th>Work</th><th>Assigned</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
                 <tbody>

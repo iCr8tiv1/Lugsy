@@ -1,5 +1,6 @@
 // Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
 import { telemetry } from './instrument';
+import { log } from '@lugsy/observability';
 import { serve } from '@hono/node-server';
 import pg from 'pg';
 import { createPgTenancy, pgPoolOptions } from '@lugsy/core';
@@ -45,7 +46,7 @@ try {
 
 const storage = storageFrom(config);
 const storageCheck = await probeStorage(storage);
-if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
+if (storageCheck.ok) log.info(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Photo uploads will fail until it is fixed.`);
 
 const payments = paymentsFrom(config);
@@ -72,7 +73,7 @@ const app = createApp({
 
 const server = serve({ fetch: app.fetch, port: config.PORT });
 const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0, 12)}` : '';
-console.warn(`LUGSY API listening on :${config.PORT} (${config.NODE_ENV}${release})`);
+log.info(`LUGSY API listening on :${config.PORT} (${config.NODE_ENV}${release})`);
 
 const shutdown = () => {
   server.close(() => void Promise.allSettled([pool.end(), telemetry.shutdown()]).finally(() => process.exit(0)));

@@ -23,7 +23,27 @@ const statusOf = (o: SupplierOrder): { label: string; tone: string } => {
 
 export function Supply() {
   const { client, org, can } = useConsole();
-  const orders = useLoad(() => client.call('listSupplierOrders', { query: {} }).then((r) => r.items), []);
+  // Open orders by status, so the tiles count every one however long the history (ADR 0032); the
+  // full history pages back on demand.
+  const orders = useLoad(
+    () =>
+      Promise.all(OPEN.map((status) => client.call('listSupplierOrders', { query: { status: status as SupplierOrder['status'], limit: 200 } }))).then((pages) => ({
+        items: pages.flatMap((p) => p.items).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)),
+        more: pages.some((p) => p.nextCursor !== null),
+      })),
+    [],
+  );
+  const [history, setHistory] = useState<{ items: SupplierOrder[]; next: string | null; loading: boolean } | null>(null);
+  const loadHistory = async (cursor?: string) => {
+    setHistory((h) => ({ items: h?.items ?? [], next: h?.next ?? null, loading: true }));
+    try {
+      const page = await client.call('listSupplierOrders', { query: { limit: 100, ...(cursor ? { cursor } : {}) } });
+      setHistory((h) => ({ items: cursor ? [...(h?.items ?? []), ...page.items] : page.items, next: page.nextCursor, loading: false }));
+    } catch {
+      setHistory((h) => ({ items: h?.items ?? [], next: h?.next ?? null, loading: false }));
+      toast('Could not load older orders. Try again.');
+    }
+  };
   const locations = useLoad(() => client.call('listStockLocations', {}).then((r) => r.items), []);
   const accounts = useLoad(() => client.call('listDistributorAccounts', {}).then((r) => r.items), []);
   const onHand = useLoad(() => client.call('getOnHand', { query: {} }).then((r) => r.items), []);
@@ -37,12 +57,14 @@ export function Supply() {
   const reloadAll = () => {
     orders.reload();
     onHand.reload();
+    if (history) void loadHistory();
   };
-  const all = orders.data ?? [];
-  const toConfirm = all.filter((o) => o.status === 'draft' || o.status === 'placed');
-  const toReceive = all.filter((o) => o.status === 'confirmed' || o.status === 'shipped');
-  const late = all.filter((o) => o.lateAt && OPEN.includes(o.status));
-  const list = show === 'open' ? all.filter((o) => OPEN.includes(o.status)) : all;
+  const openOrders = orders.data?.items ?? [];
+  const plus = orders.data?.more ? '+' : '';
+  const toConfirm = openOrders.filter((o) => o.status === 'draft' || o.status === 'placed');
+  const toReceive = openOrders.filter((o) => o.status === 'confirmed' || o.status === 'shipped');
+  const late = openOrders.filter((o) => o.lateAt);
+  const list = show === 'open' ? openOrders : (history?.items ?? []);
   const locationName = (id: string) => locations.data?.find((l) => l.id === id)?.name ?? 'A location';
   const setupMissing = accounts.data && locations.data && (accounts.data.length === 0 || !locations.data.some((l) => l.isDefaultHub));
 
@@ -64,8 +86,8 @@ export function Supply() {
       )}
 
       <div className="grid">
-        <div className="card tile"><span className="muted">To confirm</span><span className="num">{toConfirm.length}</span><span className="muted small">record the distributor’s order</span></div>
-        <div className="card tile"><span className="muted">To receive</span><span className="num">{toReceive.length}</span><span className="muted small">scan in at the hub</span></div>
+        <div className="card tile"><span className="muted">To confirm</span><span className="num">{toConfirm.length}{plus}</span><span className="muted small">record the distributor’s order</span></div>
+        <div className="card tile"><span className="muted">To receive</span><span className="num">{toReceive.length}{plus}</span><span className="muted small">scan in at the hub</span></div>
         <div className={`card tile ${late.length ? 'bad' : ''}`}><span className="muted">Late</span><span className="num">{late.length}</span><span className="muted small">a deadline passed</span></div>
         <div className="card tile"><span className="muted">Tires in stock</span><span className="num">{(onHand.data ?? []).reduce((n, i) => n + Math.max(0, i.quantity), 0)}</span></div>
       </div>
@@ -76,12 +98,12 @@ export function Supply() {
             <h2>Orders</h2>
             <div className="seg" role="tablist" aria-label="Which orders">
               <button role="tab" aria-selected={show === 'open'} className={show === 'open' ? 'on' : ''} onClick={() => setShow('open')}>Open</button>
-              <button role="tab" aria-selected={show === 'all'} className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button>
+              <button role="tab" aria-selected={show === 'all'} className={show === 'all' ? 'on' : ''} onClick={() => { setShow('all'); if (!history) void loadHistory(); }}>All</button>
             </div>
           </div>
           <Loading state={orders}>
             {() => (
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Tire orders">
                 <table>
                   <thead><tr><th>Tires</th><th>Status</th><th>Confirm by</th><th>In the hub by</th><th className="num">Cost</th></tr></thead>
                   <tbody>
@@ -99,9 +121,13 @@ export function Supply() {
                         <td className="num">{o.totalCents ? money(o.totalCents, o.currency) : <span className="muted">—</span>}</td>
                       </tr>
                     ))}
-                    {list.length === 0 && <tr><td colSpan={5} className="empty">{show === 'open' ? 'No open orders. Booked jobs order their tires here.' : 'No orders yet.'}</td></tr>}
+                    {list.length === 0 && !(show === 'all' && history?.loading) && <tr><td colSpan={5} className="empty">{show === 'open' ? 'No open orders. Booked jobs order their tires here.' : 'No orders yet.'}</td></tr>}
                   </tbody>
                 </table>
+                {show === 'all' && history?.loading && <p className="muted small" style={{ padding: 12 }}>Loading orders…</p>}
+                {show === 'all' && history?.next && !history.loading && (
+                  <div style={{ padding: 12 }}><button className="btn" onClick={() => void loadHistory(history.next!)}>Show older orders</button></div>
+                )}
               </div>
             )}
           </Loading>
@@ -122,9 +148,9 @@ export function Supply() {
         </section>
       </div>
 
-      {open && orders.data?.find((o) => o.id === open) && (
+      {open && (openOrders.find((o) => o.id === open) ?? history?.items.find((o) => o.id === open)) && (
         <OrderPanel
-          order={orders.data.find((o) => o.id === open)!}
+          order={(openOrders.find((o) => o.id === open) ?? history?.items.find((o) => o.id === open))!}
           locationName={locationName}
           when={when}
           onClose={() => setOpen(null)}
@@ -146,7 +172,7 @@ function StockTable({ items, locationName }: { items: Array<{ locationId: string
   }, [items]);
   if (byLocation.length === 0) return <p className="muted">Nothing in stock. Tires show here once they are received at the hub.</p>;
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role="region" aria-label="Tires in stock">
       <table>
         <thead><tr><th>Where</th><th>Tire</th><th className="num">Qty</th></tr></thead>
         <tbody>

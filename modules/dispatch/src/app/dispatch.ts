@@ -14,7 +14,7 @@ import type {
 } from '@lugsy/contracts';
 import { getJobSite } from '@lugsy/booking';
 import { emit, lockFor, memberCan, membersWithPermission, type Principal, type Tx } from '@lugsy/core';
-import { assignJob, assignedJobsOverlapping, getJob, rescheduleJob, updateVanForJobs, type AssignResult, type RescheduleResult } from '@lugsy/jobs';
+import { assignJob, assignedJobsOverlapping, assignedJobsOverlappingFor, getJob, rescheduleJob, updateVanForJobs, type AssignResult, type RescheduleResult } from '@lugsy/jobs';
 import { largestRim, vanHandles } from '../domain/fit';
 
 /*
@@ -390,9 +390,31 @@ export async function candidatesFor(tx: Tx, principal: Principal, jobId: string)
   if (!job) return null;
   const rim = await jobRim(tx, job);
   const people = await membersWithPermission(tx, 'jobs.work');
+  // Two queries for the whole team, not two per person: the panel stays quick for a fleet of hundreds.
+  // The rules are availability()'s, applied to each person's rows.
+  const ids = people.map((p) => p.userId);
+  const shifts = new Map<string, { id: string; van_id: string | null; capabilities: { maxRimIn?: number } | null }>();
+  if (ids.length > 0) {
+    const { rows } = await tx.query<{ user_id: string; id: string; van_id: string | null; capabilities: { maxRimIn?: number } | null }>(
+      `select distinct on (s.user_id) s.user_id, s.id, s.van_id, v.capabilities from dispatch.shifts s
+         left join dispatch.vans v on v.id = s.van_id
+        where s.user_id = any($1::uuid[]) and s.cancelled_at is null and s.planned_start <= $2::timestamptz and s.planned_end >= $3::timestamptz
+        order by s.user_id, s.planned_start`,
+      [ids, job.window.start, job.window.end],
+    );
+    for (const r of rows) shifts.set(r.user_id, r);
+  }
+  const busy = await assignedJobsOverlappingFor(tx, ids.filter((id) => shifts.has(id)), job.window, job.id);
   const out: Candidate[] = [];
   for (const person of people) {
-    const a = await availability(tx, person.userId, job.window, job.id, rim);
+    const shift = shifts.get(person.userId);
+    const a: Availability = !shift
+      ? { ok: false, reason: 'no_shift' }
+      : shift.van_id && !vanHandles(shift.capabilities, rim)
+        ? { ok: false, reason: 'van_cannot_handle', shiftId: shift.id, vanId: shift.van_id, maxRimIn: shift.capabilities?.maxRimIn ?? 0, rimInches: rim ?? 0 }
+        : (busy.get(person.userId)?.length ?? 0) > 0
+          ? { ok: false, reason: 'busy', jobIds: busy.get(person.userId)!.map((j) => j.id), shiftId: shift.id, vanId: shift.van_id }
+          : { ok: true, shiftId: shift.id, vanId: shift.van_id };
     out.push({
       userId: person.userId,
       name: person.name,

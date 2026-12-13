@@ -36,7 +36,7 @@ export function Fleet() {
           </div>
           <Loading state={shifts}>
             {() => (
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Shifts">
                 <table>
                   <thead><tr><th>Who</th><th>Van</th><th>Starts</th><th>Ends</th><th>Clocked</th></tr></thead>
                   <tbody>

@@ -9,7 +9,7 @@ import {
   type SupplierOrder,
 } from '@lugsy/contracts';
 import { tireProductByUpc, tireProductsByIds } from '@lugsy/catalog';
-import { emit, lockFor, organizationProfile, type Tx } from '@lugsy/core';
+import { decodeCursor, emit, encodeCursor, lockFor, organizationProfile, type Tx } from '@lugsy/core';
 import { jobSupplyFacts, markTiresOrdered, markTiresReceived, openException, resolveOpenException } from '@lugsy/jobs';
 import { DistributorError, deadlines, type Distributors } from '../domain/gateway';
 
@@ -147,14 +147,23 @@ export async function getSupplierOrder(tx: Tx, orderId: string): Promise<Supplie
   return (await withLines(tx, rows))[0] ?? null;
 }
 
-export async function listSupplierOrders(tx: Tx, query: z.output<typeof ListSupplierOrdersQuery>): Promise<SupplierOrder[]> {
+/** Tire orders newest first, a page at a time (ADR 0032). */
+export async function listSupplierOrders(
+  tx: Tx,
+  query: z.output<typeof ListSupplierOrdersQuery>,
+): Promise<{ ok: true; items: SupplierOrder[]; nextCursor: string | null } | { ok: false; reason: 'bad_cursor' }> {
+  const after = decodeCursor(query.cursor);
+  if (query.cursor && !after) return { ok: false, reason: 'bad_cursor' };
   const { rows } = await tx.query<OrderRow>(
     `select ${ORDER_COLUMNS} from supply.supplier_orders
       where ($1::text is null or status = $1) and ($2::boolean is null or (late_at is not null) = $2)
-      order by created_at desc, id limit 200`,
-    [query.status ?? null, query.late ?? null],
+        and ($3::timestamptz is null or (created_at, id) < ($3::timestamptz, $4::uuid))
+      order by created_at desc, id desc limit $5`,
+    [query.status ?? null, query.late ?? null, after?.[0] ?? null, after?.[1] ?? null, query.limit + 1],
   );
-  return withLines(tx, rows);
+  const page = await withLines(tx, rows.slice(0, query.limit));
+  const last = page.at(-1);
+  return { ok: true, items: page, nextCursor: rows.length > query.limit && last ? encodeCursor(last.createdAt, last.id) : null };
 }
 
 const LIVE = ['draft', 'placed', 'confirmed', 'shipped', 'received'];

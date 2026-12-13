@@ -114,7 +114,8 @@ export const StepResult = z.object({
 export const MediaKind = z.enum([...CHECKLIST_PHOTO_KINDS, 'signature']);
 export const MEDIA_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'] as const;
 /** Largest single upload. Phones resize photos before sending. */
-export const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+import { MAX_MEDIA_BYTES } from '../light';
+export { MAX_MEDIA_BYTES };
 
 export const CreateMediaRequest = z.object({
   kind: MediaKind,

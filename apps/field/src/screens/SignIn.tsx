@@ -48,7 +48,7 @@ export function SignIn({
 
   return (
     <div className="app">
-      <div className="signin">
+      <main className="signin">
         <div className="brand"><Mark /><span className="wordmark">LUGSY</span></div>
         {mode === 'check_email' ? (
           <>
@@ -85,7 +85,7 @@ export function SignIn({
         <div className="divider">or</div>
         <button className="btn ghost" onClick={onDemo}>Try the demo</button>
         <p className="small muted" style={{ textAlign: 'center', marginTop: 'auto' }}>The demo uses made-up customers and a pretend server on this phone.</p>
-      </div>
+      </main>
     </div>
   );
 }

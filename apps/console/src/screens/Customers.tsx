@@ -26,7 +26,7 @@ export function Customers() {
       </div>
       <Loading state={list}>
         {() => (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Customers">
             <table>
               <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Texts</th></tr></thead>
               <tbody>

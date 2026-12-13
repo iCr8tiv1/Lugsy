@@ -19,6 +19,11 @@ import { buildConsumers } from '../src/consumers';
 import { relayOnce } from '../src/relay';
 import { sweepLateOrders } from '../src/retention';
 
+/** The rows of a page; a refused cursor fails the test. */
+const items = <T>(r: { ok: true; items: T[] } | { ok: false; reason: string }): T[] => {
+  if (!r.ok) throw new Error(r.reason);
+  return r.items;
+};
 const url = process.env.LUGSY_TEST_DATABASE_URL;
 if (!url) throw new Error('LUGSY_TEST_DATABASE_URL is not set. Run this suite through `pnpm db:test`.');
 const owner = new pg.Pool({ connectionString: url, max: 6 });
@@ -71,13 +76,13 @@ describe('supply in the workers', () => {
   it('orders a booked job’s tires automatically, once, even when the event is delivered again', async () => {
     const jobId = await book();
     await relay();
-    const orders = (await as((tx) => listSupplierOrders(tx, {}))).filter((o) => o.jobId === jobId);
+    const orders = (await as((tx) => listSupplierOrders(tx, { limit: 200 }).then(items))).filter((o) => o.jobId === jobId);
     expect(orders.map((o) => [o.status, o.lines[0]?.quantity])).toEqual([['confirmed', 4]]);
     const ev = (await owner.query("select id, occurred_at::text as at from core.event_log where org_id = $1 and event_type = 'job.status_changed' and aggregate_id = $2 and payload->>'to' = 'booked'", [org, jobId])).rows[0];
     await owner.query("delete from core.event_deliveries where event_id = $1 and consumer = 'supply.auto_order'", [ev.id]);
     await owner.query("insert into core.outbox (event_id, occurred_at, topic) values ($1, $2, 'job.status_changed')", [ev.id, ev.at]);
     await relay();
-    expect((await as((tx) => listSupplierOrders(tx, {}))).filter((o) => o.jobId === jobId)).toHaveLength(1);
+    expect((await as((tx) => listSupplierOrders(tx, { limit: 200 }).then(items))).filter((o) => o.jobId === jobId)).toHaveLength(1);
   });
 
   it('flags late orders in every organization through the narrow system view', async () => {
@@ -85,7 +90,7 @@ describe('supply in the workers', () => {
     await relay();
     await owner.query("update supply.supplier_orders set receive_by = now() - interval '5 minutes', confirm_by = now() - interval '1 hour' where job_id = $1", [jobId]);
     expect(await sweepLateOrders(db)).toBeGreaterThanOrEqual(1);
-    expect((await as((tx) => listExceptions(tx, { status: 'open', jobId }))).map((e) => e.code)).toEqual(['tires_late']);
+    expect((await as((tx) => listExceptions(tx, { status: 'open', jobId }).then(items))).map((e) => e.code)).toEqual(['tires_late']);
     await expect(db.sweep((tx) => tx.query('select external_ref from supply.supplier_orders'))).rejects.toThrow(/permission denied/);
   });
 });

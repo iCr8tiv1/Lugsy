@@ -47,7 +47,7 @@ function Company() {
   }, [org.data]);
   return (
     <div className="card">
-      <h3>Company</h3>
+      <h2 className="h3">Company</h2>
       <Loading state={org}>
         {() => (
           <form className="form" onSubmit={async (e) => {
@@ -101,7 +101,7 @@ function BookingPage() {
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Booking site</h3>
+        <h2 className="h3">Booking site</h2>
         {page.data && <span className={`badge ${page.data.enabled ? 'ok' : ''}`}>{page.data.enabled ? 'Taking bookings' : 'Off'}</span>}
       </div>
       <Loading state={page}>
@@ -163,7 +163,7 @@ function Planning() {
   const mph = f ? Math.round(f.averageSpeedKmh / 1.609) : 0;
   return (
     <div className="card">
-      <h3>Route planning</h3>
+      <h2 className="h3">Route planning</h2>
       <Loading state={settings}>
         {() =>
           f && (
@@ -202,7 +202,7 @@ function Payments() {
   const save = useSave('setPaymentAccount');
   return (
     <div className="card">
-      <h3>Payments</h3>
+      <h2 className="h3">Payments</h2>
       <Loading state={account}>
         {() => (
           <>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { JOB_STATUSES } from './light';
 import { CurrencyCode } from './money';
 
 /** The envelope every LUGSY event travels in. Payload schemas are per event type and version. */
@@ -15,10 +16,7 @@ export const EventEnvelope = z.object({
 });
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
 
-export const JobStatus = z.enum([
-  'draft', 'booked', 'tires_ordered', 'tires_received', 'assigned', 'en_route', 'on_site',
-  'installed', 'paid', 'closed', 'on_hold', 'rescheduled', 'cancelled', 'failed',
-]);
+export const JobStatus = z.enum(JOB_STATUSES);
 export type JobStatus = z.infer<typeof JobStatus>;
 
 /** job.status_changed, version 1. `from` is present on events written since migration 0011. */

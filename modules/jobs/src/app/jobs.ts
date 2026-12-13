@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { AssignJobRequest, CreateJobRequest, Job, JobStatus, ListJobsQuery, RescheduleJobRequest, TransitionJobRequest } from '@lugsy/contracts';
 import { getCustomer, getJobSite as bookingJobSite } from '@lugsy/booking';
-import { emit, memberCan, type Principal, type Tx } from '@lugsy/core';
+import { decodeCursor, emit, encodeCursor, memberCan, type Principal, type Tx } from '@lugsy/core';
 import { getQuote } from '@lugsy/quote';
 import { decideTransition, nextStatuses, type TransitionRule } from '../domain/transitions';
 import { missingSteps } from './checklist';
@@ -190,18 +190,6 @@ export async function getJob(tx: Tx, principal: Principal, jobId: string): Promi
   return (await hydrate(tx, principal, rows))[0] ?? null;
 }
 
-const encodeCursor = (start: string, id: string) => Buffer.from(JSON.stringify([start, id])).toString('base64url');
-function decodeCursor(cursor: string | undefined): [string, string] | null {
-  if (!cursor) return null;
-  try {
-    const v: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string' && !Number.isNaN(Date.parse(v[0]))) return [v[0], v[1]];
-  } catch {
-    /* fall through */
-  }
-  return null;
-}
-
 export async function listJobs(
   tx: Tx,
   principal: Principal,
@@ -377,6 +365,35 @@ export async function assignedJobsOverlapping(
     [userId, ACTIVE_STATUSES, window.start, window.end, exceptJobId],
   );
   return rows.map((r) => ({ id: r.id, start: r.window_start.toISOString(), end: r.window_end.toISOString() }));
+}
+
+/**
+ * The same as assignedJobsOverlapping, for many technicians in one query: each person's active jobs
+ * overlapping the window, keyed by user id (people with none are absent). The dispatch board and the
+ * assign panel ask this for a whole team at once, so its cost does not grow with the team (ADR 0032).
+ */
+export async function assignedJobsOverlappingFor(
+  tx: Tx,
+  userIds: readonly string[],
+  window: { start: string; end: string },
+  exceptJobId: string | null = null,
+): Promise<Map<string, Array<{ id: string; start: string; end: string }>>> {
+  const out = new Map<string, Array<{ id: string; start: string; end: string }>>();
+  if (userIds.length === 0) return out;
+  const { rows } = await tx.query<{ id: string; assigned_user_id: string; window_start: Date; window_end: Date }>(
+    `select id, assigned_user_id, window_start, window_end from jobs.jobs
+      where assigned_user_id = any($1::uuid[]) and status = any($2::text[])
+        and tstzrange(window_start, window_end) && tstzrange($3::timestamptz, $4::timestamptz)
+        and ($5::uuid is null or id <> $5::uuid)
+      order by window_start, id`,
+    [userIds, ACTIVE_STATUSES, window.start, window.end, exceptJobId],
+  );
+  for (const r of rows) {
+    const list = out.get(r.assigned_user_id) ?? [];
+    list.push({ id: r.id, start: r.window_start.toISOString(), end: r.window_end.toISOString() });
+    out.set(r.assigned_user_id, list);
+  }
+  return out;
 }
 
 // Job site ----------------------------------------------------------------------

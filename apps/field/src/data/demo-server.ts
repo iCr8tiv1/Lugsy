@@ -1,4 +1,5 @@
-import { STANDARD_CHECKLIST, type ChecklistItem, type JobChecklist, type Payment, type TechDay } from '@lugsy/contracts';
+import type { ChecklistItem, JobChecklist, Payment, TechDay } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST } from '@lugsy/contracts/light';
 import type { Uploader } from '@lugsy/field-client';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 

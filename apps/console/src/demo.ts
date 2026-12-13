@@ -1,4 +1,5 @@
-import { STANDARD_CHECKLIST, type Board, type Customer, type Job, type RuleSet, type RuleSetVersion, type Suggestion, type DistributorAccount, type StockLocation, type SupplierOrder, type JobException, type Payment, type TireOffer } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST } from '@lugsy/contracts/light';
+import type { Board, Customer, Job, RuleSet, RuleSetVersion, Suggestion, DistributorAccount, StockLocation, SupplierOrder, JobException, Payment, TireOffer } from '@lugsy/contracts';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 
 /*
@@ -45,7 +46,7 @@ export function createDemoClient(o: { today: string; timeZone: string }): LugsyC
     id: c.id, name: c.name, email: c.email, phone: c.phone, marketingOk: c.marketingOk, textsOk: c.textsOk,
     version: c.version, createdAt: c.createdAt, updatedAt: c.updatedAt, erasedAt: c.erasedAt,
   });
-  const ruleSet: RuleSet = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, quoteValidDays: 14, checklist: STANDARD_CHECKLIST };
+  const ruleSet: RuleSet = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700, quoteValidDays: 14, checklist: { steps: STANDARD_CHECKLIST.steps.map((s) => ({ ...s })) } };
   const versions: RuleSetVersion[] = [{ id: uid(301), number: 3, status: 'published', rules: ruleSet, publishedAt: at(9, 0, -10), version: 2, createdAt: at(9, 0, -12) }];
 
   type DemoJob = Job & { customer: (typeof customers)[number]; van: string | null; exceptions: string[] };
@@ -498,7 +499,7 @@ export const extraHandlers: Record<string, (i: { params?: Record<string, string>
     w.locations.push(l);
     return l;
   };
-  extraHandlers.listSupplierOrders = (i: Input, s: State) => ({ items: world(s).orders.filter((o) => !i.query?.status || o.status === i.query.status) });
+  extraHandlers.listSupplierOrders = (i: Input, s: State) => ({ items: world(s).orders.filter((o) => !i.query?.status || o.status === i.query.status), nextCursor: null });
   extraHandlers.getSupplierOrder = (i: Input, s: State) => order(s, i);
   extraHandlers.confirmSupplierOrder = (i: Input, s: State) => {
     const o = order(s, i);
@@ -549,7 +550,7 @@ export const extraHandlers: Record<string, (i: { params?: Record<string, string>
     });
     return { fromLocationId: from, toLocationId: to, lines, units: lines.reduce((t, l) => t + l.quantity, 0) };
   };
-  extraHandlers.listExceptions = (i: Input, s: State) => ({ items: world(s).exceptions.filter((x) => x.status === (i.query?.status ?? 'open') && (!i.query?.jobId || x.jobId === i.query.jobId)) });
+  extraHandlers.listExceptions = (i: Input, s: State) => ({ items: world(s).exceptions.filter((x) => x.status === (i.query?.status ?? 'open') && (!i.query?.jobId || x.jobId === i.query.jobId)), nextCursor: null });
   extraHandlers.resolveException = (i: Input, s: State) => {
     const w = world(s);
     const x = w.exceptions.find((e) => e.id === i.params?.exceptionId);

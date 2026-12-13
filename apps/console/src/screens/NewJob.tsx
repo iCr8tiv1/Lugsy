@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { TireSize, type Customer, type CustomerDetail, type Quote, type TireOffer } from '@lugsy/contracts';
+import type { Customer, CustomerDetail, Quote, TireOffer } from '@lugsy/contracts';
+import { TIRE_SIZE_PATTERN } from '@lugsy/contracts/light';
 import { Loading, money, Panel, toast, todayIn, useConsole, useLoad, useSave } from '../components/ui';
 import { zonedToUtc } from './JobPanel';
 
@@ -24,7 +25,7 @@ export function readSize(raw: string): string | null {
   const s = raw.toUpperCase().replace(/\s+/g, ' ').trim();
   const m = /^(P|LT)?\s?(\d{3})\s?[/ -]?\s?(\d{2})\s?(Z?R|-|\s)?\s?(\d{2})$/.exec(s);
   const size = m ? `${m[1] === 'LT' ? 'LT' : ''}${m[2]}/${m[3]}R${m[5]}` : s.replace(/^(\d{2})X/, '$1x');
-  return TireSize.safeParse(size).success ? size : null;
+  return TIRE_SIZE_PATTERN.test(size) ? size : null;
 }
 
 const WINDOWS = [8, 10, 12, 14, 16].map((h) => ({ start: `${String(h).padStart(2, '0')}:00`, end: `${String(h + 2).padStart(2, '0')}:00`, label: `${h > 12 ? h - 12 : h}${h >= 12 ? ' pm' : ' am'} – ${h + 2 > 12 ? h + 2 - 12 : h + 2}${h + 2 >= 12 ? ' pm' : ' am'}` }));

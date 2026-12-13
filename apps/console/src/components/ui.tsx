@@ -84,13 +84,13 @@ export function Panel({ title, onClose, children, actions }: { title: string; on
   }, [onClose]);
   return (
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="panel" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="panel" role="dialog" aria-modal="true" aria-label={title}>
         <div className="head">
           <h2>{title}</h2>
           <div className="row">{actions}<button className="btn" onClick={onClose} aria-label="Close">Close</button></div>
         </div>
         {children}
-      </aside>
+      </div>
     </div>
   );
 }
