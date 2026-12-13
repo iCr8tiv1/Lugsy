@@ -33,8 +33,8 @@ must not be kept longer than needed. Every installed tire must leave stock.
   upload, 5 to view. The size and type are part of the upload signature.
   - Each file is created pending, then confirmed by checking that the object exists at the declared size.
   - Keys are `<org>/jobs/<job>/<media>.<ext>`, and the storage adapter speaks the S3 API (Signature V4),
-    so any S3-compatible service works. Staging uses a Railway bucket whose credentials are referenced in
-    variables, never copied.
+    so any S3-compatible service works. Staging uses a Railway bucket whose credentials each service
+    references directly, never copied.
   - A technician sees a job's photos only on their own job while it is active, as with the site details.
   - A customer's erasure deletes the files and marks the rows erased (consumer `jobs.forget_media`).
 - **GPS is accepted only while clocked in**, on a shift with a van, from the caller's own phone. Points that

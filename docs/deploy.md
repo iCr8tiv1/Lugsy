@@ -96,11 +96,12 @@ project is set up.
 | `TEST_PAYMENTS_WEBHOOK_SECRET` | *secret*, 32+ random characters                      | Staging only (test payments). The built-in default is refused on any deployment |
 | `DATABASE_SSL_CA`              | the Supabase CA PEM                                  | Optional in staging, required in production                 |
 | `STORAGE_PROVIDER`             | `s3`                                                 | Job photos and signatures (ADR 0026). `memory` is refused on a deployment |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | references to the bucket, e.g. `${{media.ENDPOINT}}` | Any S3-compatible bucket; staging uses a Railway bucket, so nobody copies its keys |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | set on each service as references to the bucket, e.g. `${{media.ENDPOINT}}` | Any S3-compatible bucket; staging uses a Railway bucket, so nobody copies its keys |
 | `S3_FORCE_PATH_STYLE`          | `false` for a Railway bucket (host-style addresses)  | Defaults to `true` (bucket in the path), which most other providers need |
 
-Both services reference the shared values (`${{shared.S3_ENDPOINT}}` and so on). At start-up each one checks
-storage and logs `[storage] s3 storage reachable` or the reason it failed.
+Each service references the bucket directly (`S3_ENDPOINT=${{media.ENDPOINT}}` and so on): Railway does not
+resolve a reference to a shared variable that is itself a reference, so those arrive empty. At start-up each
+service checks storage and logs `[storage] s3 storage reachable` or the reason it failed.
 
 ### `api`
 
