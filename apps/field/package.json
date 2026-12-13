@@ -16,6 +16,7 @@
     "@lugsy/contracts": "workspace:*",
     "@lugsy/field-client": "workspace:*",
     "@lugsy/identity": "workspace:*",
+    "@lugsy/payments-adapter": "workspace:*",
     "@lugsy/sdk": "workspace:*",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

@@ -1,15 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { Board } from '@lugsy/contracts';
-import { Loading, statusLabel, StatusBadge, toast, todayIn, useConsole, useLoad, useSave, windowText } from '../components/ui';
+import { EXCEPTION, Loading, statusLabel, StatusBadge, toast, todayIn, useConsole, useLoad, useSave, windowText } from '../components/ui';
 import { JobPanel } from './JobPanel';
 import { Suggestions } from './Suggestions';
 
 const UNPLACED: Record<string, string> = { no_shift: 'No shift covers its window', van_cannot_handle: 'No van can take these wheels', no_room: 'No route has room', no_location: 'The job has no location' };
-const EXCEPTION: Record<string, string> = {
-  wrong_tire: 'Wrong tire', no_fit: 'Does not fit', lock_key_missing: 'Lock key missing', customer_absent: 'Customer not there', unsafe_site: 'Unsafe site',
-  weather: 'Weather', wheel_damage: 'Wheel damage', van_breakdown: 'Van broke down', running_late: 'Running late', tires_late: 'Tires late',
-  tires_unmatched: 'Tires do not match the order', other: 'Other problem',
-};
 const FINISHED = ['installed', 'paid', 'closed', 'cancelled', 'failed'];
 
 /** The day on one screen: what needs a decision, each route with live job status, and positions. */

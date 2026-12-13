@@ -308,8 +308,9 @@ describe('payments through the API', () => {
 
     const created = await send('POST', `/v1/jobs/${job.id}/payments`, 'tech', ids.fleet, undefined, 'pay-0000012');
     expect(created.status).toBe(201);
-    const { payment, clientSecret } = CreatePaymentResponse.parse(await created.json());
-    expect(payment).toMatchObject({ status: 'pending', amountCents: job.totalCents });
+    const { payment, clientSecret, publicKey, account: formAccount } = CreatePaymentResponse.parse(await created.json());
+    expect(payment).toMatchObject({ status: 'pending', amountCents: job.totalCents, savedCard: false });
+    expect([publicKey, formAccount]).toEqual([null, null]); // the test provider has no card form
     expect(clientSecret).toMatch(/_secret_/);
     const ref = `test_pi_${payment.id.replace(/-/g, '')}`; // the test provider's reference for this payment
 
@@ -334,6 +335,7 @@ describe('payments through the API', () => {
     const ledger = JobLedger.parse(await (await send('GET', `/v1/jobs/${job.id}/ledger`, 'owner', ids.fleet)).json());
     expect(ledger.totals).toEqual({ debitCents: job.totalCents, creditCents: job.totalCents });
     expect(await codeOf(await send('POST', `/v1/jobs/${job.id}/payments`, 'tech', ids.fleet, undefined, 'pay-0000013'))).toBe('payment.already_paid');
+    expect(await codeOf(await send('POST', `/v1/jobs/${job.id}/payments/test-complete`, 'tech', ids.fleet, {}, 'pay-0000013t'))).toBe('payment.not_pending');
 
     expect((await send('POST', `/v1/payments/${payment.id}/refunds`, 'tech', ids.fleet, { amountCents: 100, reason: 'other' }, 'pay-0000014')).status).toBe(403);
     const tooMuch = await send('POST', `/v1/payments/${payment.id}/refunds`, 'owner', ids.fleet, { amountCents: job.totalCents + 1, reason: 'other' }, 'pay-0000015');
@@ -498,8 +500,25 @@ describe('online booking', () => {
     payments.setSavedCardOutcome('declined');
     const declined = CreatePaymentResponse.parse(await (await send('POST', `/v1/jobs/${jobId}/payments`, 'tech', org, undefined, 'ob-pay-020')).json());
     payments.setSavedCardOutcome('succeeded');
-    expect(declined.payment).toMatchObject({ status: 'pending', failureCode: 'card_declined' });
+    expect(declined.payment).toMatchObject({ status: 'pending', failureCode: 'card_declined', savedCard: true });
     expect(declined.clientSecret).toMatch(/_secret_test$/);
+
+    // On staging the technician finishes it with the pretend card, through the webhook's own path: a
+    // decline leaves it open, a good card pays it, books the ledger and moves the job to paid.
+    const finish = (outcome: string | undefined, key: string, as: 'tech' | 'owner' = 'tech') =>
+      send('POST', `/v1/jobs/${jobId}/payments/test-complete`, as, org, outcome ? { outcome } : {}, key);
+    expect(await codeOf(await finish('maybe', 'ob-pay-021'))).toBe('request.invalid');
+    expect(Payment.parse(await (await finish('declined', 'ob-pay-022')).json())).toMatchObject({ status: 'pending', failureCode: 'card_declined' });
+    expect(Job.parse(await (await send('GET', `/v1/jobs/${jobId}`, 'owner', org)).json()).status).toBe('installed');
+    const done = Payment.parse(await (await finish(undefined, 'ob-pay-023')).json());
+    expect(done).toMatchObject({ id: declined.payment.id, status: 'captured', failureCode: null });
+    expect(Job.parse(await (await send('GET', `/v1/jobs/${jobId}`, 'owner', org)).json()).status).toBe('paid');
+    expect(JobLedger.parse(await (await send('GET', `/v1/jobs/${jobId}/ledger`, 'owner', org)).json()).totals).toEqual({ debitCents: done.amountCents, creditCents: done.amountCents });
+    expect(await count("select count(*)::int n from core.event_log where org_id = $1 and event_type = 'payment.captured' and aggregate_id = $2", [org, done.id])).toBe(1);
+    expect(await codeOf(await finish(undefined, 'ob-pay-024'))).toBe('payment.not_pending');
+    // The technician's phone reads the job's payments to show "Paid".
+    expect((await (await send('GET', `/v1/jobs/${jobId}/payments`, 'tech', org)).json()) as unknown).toMatchObject({ items: [{ id: done.id, status: 'captured', savedCard: true }] });
+    expect(await codeOf(await send('POST', `/v1/jobs/${jobId}/payments/test-complete`, 'owner', ids.solo, {}, 'ob-pay-025'))).toBe('job.not_found');
   });
 
   it('fails a booking whose hold lapsed and whose window someone else took, and forgets its card', async () => {
@@ -576,6 +595,16 @@ describe('online booking', () => {
     const customerId = (await owner.query<{ customer_id: string }>('select customer_id from booking.online_bookings where id = $1', [mine.id])).rows[0]?.customer_id;
     const saved = CustomerDetail.parse(await (await send('GET', `/v1/customers/${customerId}`, 'owner', org)).json()).locations[0];
     expect([saved?.lat, saved?.lng]).toEqual([found.lat, found.lng]);
+
+    // The office adds an address by typing it: the API looks it up. Without lookup, or for an address
+    // it cannot place, it refuses rather than storing a made-up point.
+    const asOwner = (method: string, path: string, body: unknown, key: string, target = maps.app) => target.request(path, { method, headers: headers('owner', org, { 'idempotency-key': key }), body: JSON.stringify(body) });
+    const typed = await asOwner('POST', `/v1/customers/${customerId}/locations`, { label: 'Work', address }, 'loc-typed-1');
+    const typedBody = Location.parse(await typed.json());
+    expect([typedBody.lat, typedBody.lng]).toEqual([found.lat, found.lng]);
+    expect(await codeOf(await asOwner('POST', `/v1/customers/${customerId}/locations`, { address }, 'loc-typed-2', app))).toBe('maps.unavailable');
+    expect(await codeOf(await asOwner('POST', `/v1/customers/${customerId}/locations`, { address: { ...address, line1: ' ' } }, 'loc-typed-3'))).toBe('request.invalid');
+    expect((await asOwner('POST', `/v1/customers/${customerId}/locations`, { address, lat: 42.36 }, 'loc-typed-4')).status).toBe(422); // a point needs both halves
 
     // Address lookups are limited per visitor: 4 a minute here, two used above. (A booking's own lookup is
     // covered by the booking limit instead.)

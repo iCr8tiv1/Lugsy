@@ -135,14 +135,17 @@ export const Location = z.object({
 });
 export type Location = z.infer<typeof Location>;
 
-export const AddLocationRequest = z.object({
-  label: text(40).optional(),
-  address: Address,
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-  /** Gate codes, parking, where the car usually sits. */
-  siteNotes: text(500).optional(),
-});
+export const AddLocationRequest = z
+  .object({
+    label: text(40).optional(),
+    address: Address,
+    /** The map point. Leave both out and the API looks the address up (422 address.not_found if it cannot). */
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    /** Gate codes, parking, where the car usually sits. */
+    siteNotes: text(500).optional(),
+  })
+  .refine((b) => (b.lat === undefined) === (b.lng === undefined), { message: 'Give both lat and lng, or neither', path: ['lng'] });
 
 export const UpdateVehicleRequest = z
   .object({
@@ -177,6 +180,7 @@ export const EraseCustomerRequest = z.object({
 });
 
 export const CustomerDetail = Customer.extend({ vehicles: z.array(Vehicle), locations: z.array(Location) });
+export type CustomerDetail = z.infer<typeof CustomerDetail>;
 
 // Endpoints -----------------------------------------------------------
 

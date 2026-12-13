@@ -1,7 +1,7 @@
 # 0026. Technician field work and offline sync
 
 - Status: accepted
-- Date: 2026-12-14
+- Date: 2026-12-12
 
 ## Context
 The technician's phone drives the job on site: on the way, on site, the checklist, photos, the customer's

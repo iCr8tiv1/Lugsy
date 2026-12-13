@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, type ChecklistStep, type RuleSet, type RuleSetVersion } from '@lugsy/contracts';
+import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, type ChecklistStep, type RuleSet, type RuleSetVersion, type TireOffer, TireSize } from '@lugsy/contracts';
 import { Loading, money, toast, useConsole, useLoad, useSave } from '../components/ui';
 
 const UNIT: Record<string, string> = { ft_lb: 'ft-lb', nm: 'N·m', psi: 'psi', kpa: 'kPa', mm: 'mm', in32: '/32"' };
@@ -26,7 +26,98 @@ export function Studio() {
           return <Editor published={published} draft={draft} editable={can('pricing.publish')} onSaved={list.reload} />;
         }}
       </Loading>
+      <TireOffers />
     </div>
+  );
+}
+
+const SEASONS: Record<TireOffer['season'], string> = { all_season: 'All-season', all_weather: 'All-weather', summer: 'Summer', winter: 'Winter', all_terrain: 'All-terrain' };
+
+/**
+ * The tires the company sells: what customers choose from on the booking site and what the office
+ * quotes on a phone booking. Changing a price never changes a booked job (quotes copy the price).
+ */
+function TireOffers() {
+  const { client, can, org } = useConsole();
+  const [size, setSize] = useState('');
+  const offers = useLoad(() => client.call('listTireOffers', { query: {} }).then((r) => r.items), []);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const edit = can('pricing.publish');
+  const shown = (offers.data ?? []).filter((o) => !size.trim() || o.size.toLowerCase().includes(size.trim().toLowerCase()));
+  const sizes = new Set((offers.data ?? []).filter((o) => o.active).map((o) => o.size));
+  return (
+    <section style={{ marginTop: 28 }}>
+      <div className="head">
+        <h2>Tires you sell</h2>
+        <div className="row">
+          <input className="input" placeholder="Filter by size" value={size} onChange={(e) => setSize(e.target.value)} style={{ width: 170 }} />
+          {edit && <button className="btn primary" onClick={() => setAdding(true)}>Add a tire</button>}
+        </div>
+      </div>
+      <p className="muted small" style={{ marginTop: 0 }}>Customers on the booking site see the active tires in their size, priced with fitting and the visit. {offers.data ? `${sizes.size} size${sizes.size === 1 ? '' : 's'} on offer.` : ''}</p>
+      {adding && <OfferForm onDone={() => { setAdding(false); offers.reload(); }} onCancel={() => setAdding(false)} />}
+      <Loading state={offers}>
+        {() => (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Tire</th><th>Size</th><th>Season</th><th className="num">Price each</th><th>On sale</th>{edit && <th />}</tr></thead>
+              <tbody>
+                {shown.map((o) =>
+                  editing === o.id ? (
+                    <tr key={o.id}><td colSpan={edit ? 6 : 5}><OfferForm offer={o} onDone={() => { setEditing(null); offers.reload(); }} onCancel={() => setEditing(null)} /></td></tr>
+                  ) : (
+                    <tr key={o.id} className={o.active ? '' : 'muted'}>
+                      <td><b>{o.brand}</b> {o.model}</td><td>{o.size}</td><td>{SEASONS[o.season]}</td>
+                      <td className="num">{money(o.unitPriceCents, o.currency || org.currency)}</td>
+                      <td>{o.active ? <span className="badge ok">Yes</span> : <span className="badge">No</span>}</td>
+                      {edit && <td className="num"><button className="btn link small" onClick={() => setEditing(o.id)}>Edit</button></td>}
+                    </tr>
+                  ),
+                )}
+                {shown.length === 0 && <tr><td colSpan={edit ? 6 : 5} className="empty">{offers.data!.length === 0 ? 'No tires yet. Add the tires you want customers to choose from.' : 'No tire in that size.'}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Loading>
+    </section>
+  );
+}
+
+function OfferForm({ offer, onDone, onCancel }: { offer?: TireOffer; onDone: () => void; onCancel: () => void }) {
+  const [f, setF] = useState({ brand: offer?.brand ?? '', model: offer?.model ?? '', size: offer?.size ?? '', season: offer?.season ?? ('all_season' as TireOffer['season']), price: offer ? (offer.unitPriceCents / 100).toFixed(2) : '', active: offer?.active ?? true });
+  const create = useSave('createTireOffer');
+  const update = useSave('updateTireOffer');
+  const save = offer ? update : create;
+  // The API's own rule for a size; flotation sizes keep their lower-case x (33x12.50R15).
+  const normalSize = f.size.trim().toUpperCase().replace(/^(\d{2})X/, '$1x');
+  const sizeOk = TireSize.safeParse(normalSize).success;
+  return (
+    <form className="form card" onSubmit={async (e) => {
+      e.preventDefault();
+      const unitPriceCents = Math.round(Number(f.price) * 100);
+      const ok = offer
+        ? await update.run({ params: { offerId: offer.id }, body: { version: offer.version, brand: f.brand.trim(), model: f.model.trim(), season: f.season, unitPriceCents, active: f.active } })
+        : await create.run({ body: { brand: f.brand.trim(), model: f.model.trim(), size: normalSize, season: f.season, unitPriceCents } });
+      if (ok) {
+        toast(offer ? 'Tire saved.' : 'Tire added.');
+        onDone();
+      }
+    }}>
+      <h3>{offer ? `${offer.brand} ${offer.model} ${offer.size}` : 'New tire'}</h3>
+      <div className="two">
+        <label className="field">Brand<input className="input" required maxLength={60} value={f.brand} onChange={(e) => setF({ ...f, brand: e.target.value })} placeholder="Michelin" /></label>
+        <label className="field">Model<input className="input" required maxLength={80} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder="Defender2" /></label>
+        <label className="field">Size<input className="input" required disabled={Boolean(offer)} value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} placeholder="225/65R17" aria-invalid={f.size !== '' && !sizeOk} /></label>
+        <label className="field">Season<select className="input" value={f.season} onChange={(e) => setF({ ...f, season: e.target.value as TireOffer['season'] })}>{Object.entries(SEASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="field">Price each (before fitting)<input className="input" required inputMode="decimal" pattern="\d+(\.\d{1,2})?" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="189.00" /></label>
+      </div>
+      {offer && <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> On sale</label>}
+      {offer && <p className="muted small" style={{ margin: 0 }}>To sell another size, add it as a new tire.</p>}
+      {save.error && <p className="error">{save.error}</p>}
+      <div className="row"><button className="btn primary" disabled={save.busy || (!offer && !sizeOk)}>{offer ? 'Save' : 'Add'}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    </form>
   );
 }
 

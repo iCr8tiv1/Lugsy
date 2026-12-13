@@ -183,12 +183,23 @@ arguments), and generate a domain. Then:
 - in Supabase → Authentication → URL configuration, set the Site URL to the technician app's domain, so
   the confirmation email for a new account opens it.
 
-The tracking page and booking site (`apps/web`) need only `VITE_LUGSY_API_URL`. Its image allows Stripe's
-card form in its Content Security Policy (`CSP_SCRIPT_EXTRA`, `CSP_FRAME_EXTRA`, ADR 0030); the other apps do not. A company's booking site is
+The tracking page and booking site (`apps/web`) need only `VITE_LUGSY_API_URL`. A company's booking site is
 `https://<web-domain>/<booking page slug>`; it shows the form when the company has the `booking_site` flag.
 
+The booking site and the technician app embed the payment provider's own card form: the booking site saves
+a card (ADR 0030) and the technician takes payment on site (ADR 0031). Their images allow Stripe's script and
+frame hosts in the Content Security Policy (`CSP_SCRIPT_EXTRA`, `CSP_FRAME_EXTRA`). The console does not.
+
 The console (`apps/console/Dockerfile`) needs the same three `VITE_*` values as the technician app. Add its
-domain to the API's `CORS_ORIGINS`, and to Supabase's redirect URLs.
+domain to the API's `CORS_ORIGINS`, and to Supabase's redirect URLs. It also takes an optional
+`VITE_LUGSY_BOOKING_URL`, the booking site's address (e.g. `https://track-production-2b6ee580.up.railway.app`).
+With it, Settings shows each company the full link to its booking page.
+
+**Payment after install (ADR 0031).** The workers charge a card saved at booking as soon as a job is
+installed (`money.charge_saved_card`), so the workers must use the same payment provider and secret key as
+the API. With the test provider (staging), payments are finished with the "Pay with test card" button in
+the technician app or the console (`POST /v1/jobs/{jobId}/payments/test-complete`), which is refused unless
+the test provider is running.
 
 A static web app: `pnpm --filter @lugsy/field build` writes `apps/field/dist`. It is told where things are at
 build time; none of these are secret:

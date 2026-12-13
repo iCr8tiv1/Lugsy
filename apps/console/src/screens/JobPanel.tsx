@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { Job, JobStatus } from '@lugsy/contracts';
-import { Loading, money, Panel, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
+import type { Job, JobException, JobStatus, Payment } from '@lugsy/contracts';
+import { EXCEPTION, Loading, money, Panel, roleName, StatusBadge, statusLabel, toast, useConsole, useLoad, useSave, windowText } from '../components/ui';
 
 const NEEDS_REASON: readonly string[] = ['on_hold', 'cancelled', 'failed'];
 /** What the button says for each move. */
@@ -28,12 +28,14 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
   const job = useLoad(() => client.call('getJob', { params: { jobId } }), [jobId]);
   const site = useLoad(() => client.call('getJobSite', { params: { jobId } }).catch(() => null), [jobId]);
   const messages = useLoad(() => (can('customers.read') ? client.call('listJobMessages', { params: { jobId } }).then((r) => r.items) : Promise.resolve([])), [jobId]);
+  const exceptions = useLoad(() => (can('jobs.read') ? client.call('listExceptions', { query: { status: 'open', jobId } }).then((r) => r.items) : Promise.resolve([])), [jobId]);
   const [mode, setMode] = useState<null | 'assign' | 'reschedule' | { to: JobStatus }>(null);
 
   const changed = () => {
     setMode(null);
     job.reload();
     messages.reload();
+    exceptions.reload();
     onChanged?.();
   };
 
@@ -71,19 +73,37 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
                 </table>
               </div>
 
-              <div className="card">
-                <h3>Actions</h3>
-                <div className="row" style={{ marginTop: 10 }}>
-                  {can('jobs.assign') && ['booked', 'tires_ordered', 'tires_received', 'assigned'].includes(j.status) && <button className="btn primary" onClick={() => setMode('assign')}>{j.assignedUserId ? 'Reassign' : 'Assign'}</button>}
-                  {can('jobs.manage') && ['booked', 'tires_ordered', 'tires_received', 'assigned', 'on_hold', 'rescheduled'].includes(j.status) && <button className="btn" onClick={() => setMode('reschedule')}>Reschedule</button>}
-                  {j.nextStatuses.filter((s2) => !['assigned', 'paid'].includes(s2)).map((to) => (
-                    <button key={to} className={`btn ${NEEDS_REASON.includes(to) ? 'danger' : ''}`} onClick={() => setMode({ to })}>{verb(to)}</button>
-                  ))}
+              {(() => {
+                const canAssign = can('jobs.assign') && ['booked', 'tires_ordered', 'tires_received', 'assigned'].includes(j.status);
+                const canReschedule = can('jobs.manage') && ['booked', 'tires_ordered', 'tires_received', 'assigned', 'on_hold', 'rescheduled'].includes(j.status);
+                // "Paid" is never a button: it comes from a captured payment (the Payment card below).
+                const moves = j.nextStatuses.filter((s2) => !['assigned', 'paid'].includes(s2));
+                if (!canAssign && !canReschedule && moves.length === 0) return null;
+                return (
+                  <div className="card">
+                    <h3>Actions</h3>
+                    <div className="row" style={{ marginTop: 10 }}>
+                      {canAssign && <button className="btn primary" onClick={() => setMode('assign')}>{j.assignedUserId ? 'Reassign' : 'Assign'}</button>}
+                      {canReschedule && <button className="btn" onClick={() => setMode('reschedule')}>Reschedule</button>}
+                      {moves.map((to) => (
+                        <button key={to} className={`btn ${NEEDS_REASON.includes(to) ? 'danger' : ''}`} onClick={() => setMode({ to })}>{verb(to)}</button>
+                      ))}
+                    </div>
+                    {mode === 'assign' && <Assign job={j} onDone={changed} />}
+                    {mode === 'reschedule' && <Reschedule job={j} onDone={changed} />}
+                    {mode && typeof mode === 'object' && <Move job={j} to={mode.to} onDone={changed} onCancel={() => setMode(null)} />}
+                  </div>
+                );
+              })()}
+
+              {['installed', 'paid', 'closed'].includes(j.status) && <Payments job={j} onChanged={changed} />}
+
+              {exceptions.data && exceptions.data.length > 0 && (
+                <div className="card alert">
+                  <h3>Problems</h3>
+                  {exceptions.data.map((x) => <ExceptionRow key={x.id} exception={x} onDone={changed} />)}
                 </div>
-                {mode === 'assign' && <Assign job={j} onDone={changed} />}
-                {mode === 'reschedule' && <Reschedule job={j} onDone={changed} />}
-                {mode && typeof mode === 'object' && <Move job={j} to={mode.to} onDone={changed} onCancel={() => setMode(null)} />}
-              </div>
+              )}
 
               {can('customers.read') && (
                 <div className="card">
@@ -110,6 +130,34 @@ export function JobPanel({ jobId, onClose, onChanged }: { jobId: string; onClose
         }}
       </Loading>
     </Panel>
+  );
+}
+
+/** An open problem on the job: what happened, when, and closing it once dealt with. */
+function ExceptionRow({ exception, onDone }: { exception: JobException; onDone: () => void }) {
+  const { can } = useConsole();
+  const save = useSave('resolveException');
+  const close = async (outcome: 'resolved' | 'dismissed') => {
+    if (await save.run({ params: { exceptionId: exception.id }, body: { version: exception.version, outcome } })) {
+      toast(outcome === 'resolved' ? 'Marked as dealt with.' : 'Dismissed.');
+      onDone();
+    }
+  };
+  return (
+    <div className="row" style={{ justifyContent: 'space-between', padding: '8px 0', flexWrap: 'wrap', gap: 8 }}>
+      <span>
+        <b>{EXCEPTION[exception.code] ?? exception.code}</b>
+        <span className="muted small"> · {new Date(exception.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+        {exception.code === 'tires_late' && <div className="muted small">Closes by itself when the tires are received or the job is moved.</div>}
+      </span>
+      {can('jobs.manage') && (
+        <span className="row">
+          <button className="btn small" disabled={save.busy} onClick={() => void close('resolved')}>Dealt with</button>
+          <button className="btn link small" disabled={save.busy} onClick={() => void close('dismissed')}>Dismiss</button>
+        </span>
+      )}
+      {save.error && <p className="error" style={{ width: '100%' }}>{save.error}</p>}
+    </div>
   );
 }
 
@@ -207,3 +255,178 @@ export function zonedToUtc(local: string, timeZone: string): string {
 }
 
 export { roleName };
+
+const REFUND_REASONS: Array<[string, string]> = [['customer_request', 'Customer asked'], ['service_issue', 'Problem with the work'], ['wrong_tire', 'Wrong tire'], ['duplicate', 'Charged twice'], ['other', 'Other']];
+const REFUND_STATUS: Record<string, [string, string]> = { requested: ['Sending', 'warn'], pending: ['With the bank', 'warn'], succeeded: ['Refunded', 'ok'], failed: ['Refused', 'bad'] };
+const DECLINE: Record<string, string> = { card_declined: 'declined', insufficient_funds: 'insufficient funds', expired_card: 'expired card', payment_method_unknown: 'card no longer on file', amount_mismatch: 'amount did not match', job_total_changed: 'job total changed' };
+const ACCOUNT: Record<string, string> = {
+  'asset.provider_clearing': 'Held by the payment provider', 'revenue.tires': 'Tire sales', 'revenue.service': 'Service', 'revenue.fees': 'Fees',
+  'revenue.discounts': 'Discounts', 'liability.sales_tax': 'Sales tax owed', 'revenue.refunds': 'Refunds',
+};
+
+function paymentBadge(p: Payment): [string, string] {
+  if (p.status === 'pending') {
+    if (p.failureCode) return [`Declined: ${DECLINE[p.failureCode] ?? p.failureCode}`, 'bad'];
+    return [p.savedCard ? 'Charging saved card' : 'Waiting for the card', 'warn'];
+  }
+  return ({ captured: ['Paid', 'ok'], partially_refunded: ['Partly refunded', 'ok'], refunded: ['Refunded', ''], failed: ['Failed', 'bad'], voided: ['Voided', ''], authorized: ['Authorized', 'warn'] } as Record<string, [string, string]>)[p.status] ?? [p.status, ''];
+}
+
+/**
+ * The job's money (ADR 0031): payments and their refunds, starting a charge when none has, refunding,
+ * and the ledger lines behind it all. The card itself is only ever typed into the provider's form, by
+ * the customer on the booking site or on the technician's phone.
+ */
+function Payments({ job, onChanged }: { job: Job; onChanged: () => void }) {
+  const { client, can } = useConsole();
+  const payments = useLoad(() => client.call('listJobPayments', { params: { jobId: job.id } }).then((r) => r.items), [job.id, job.status, job.version]);
+  const [showLedger, setShowLedger] = useState(false);
+  const ledger = useLoad(() => (showLedger && can('money.read') ? client.call('getJobLedger', { params: { jobId: job.id } }) : Promise.resolve(null)), [job.id, showLedger, payments.data]);
+  const [refunding, setRefunding] = useState<string | null>(null);
+  const charge = useSave('createJobPayment');
+  const test = useSave('completeTestPayment');
+  const list = payments.data ?? [];
+  const live = list.find((p) => ['pending', 'authorized', 'captured', 'partially_refunded'].includes(p.status));
+  const refresh = () => {
+    payments.reload();
+    onChanged();
+  };
+
+  async function chargeNow() {
+    const r = await charge.run({ params: { jobId: job.id } });
+    if (!r) return;
+    toast(r.payment.savedCard ? (r.payment.failureCode ? 'The saved card was declined. The technician can take another card.' : 'Charging the card saved at booking.') : 'Payment opened. The technician takes the card on their phone.');
+    refresh();
+  }
+
+  async function testCard(outcome: 'succeeded' | 'declined') {
+    if (await test.run({ params: { jobId: job.id }, body: { outcome } })) {
+      toast(outcome === 'succeeded' ? 'Paid with the test card.' : 'Test card declined.');
+      refresh();
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3>Payment</h3>
+        {can('money.read') && list.length > 0 && <button className="btn small" onClick={() => setShowLedger((v) => !v)}>{showLedger ? 'Hide ledger' : 'Ledger'}</button>}
+      </div>
+      <Loading state={payments}>
+        {() => (
+          <>
+            {list.length === 0 && (
+              <p className="muted small" style={{ marginTop: 6 }}>
+                {job.status === 'installed' ? 'Not paid yet. A card saved at booking is charged automatically; otherwise the technician takes the card on their phone.' : 'No card payment recorded for this job.'}
+              </p>
+            )}
+            {list.map((p) => {
+              const [label, tone] = paymentBadge(p);
+              const owed = p.amountCents - p.refundedCents - p.refunds.filter((f) => f.status === 'requested' || f.status === 'pending').reduce((n, f) => n + f.amountCents, 0);
+              return (
+                <div key={p.id} className="pay-row">
+                  <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span>
+                      <b>{money(p.amountCents, p.currency)}</b> <span className={`badge ${tone}`}>{label}</span>
+                      <span className="muted small"> · {p.savedCard ? 'card saved at booking' : 'card on site'} · {new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                    </span>
+                    <span className="row" style={{ gap: 6 }}>
+                      {p.status === 'pending' && p.provider === 'test' && can('money.capture') && (
+                        <>
+                          <button className="btn small" disabled={test.busy} onClick={() => void testCard('succeeded')}>Pay with test card</button>
+                          <button className="btn small" disabled={test.busy} onClick={() => void testCard('declined')}>Decline</button>
+                        </>
+                      )}
+                      {(p.status === 'captured' || p.status === 'partially_refunded') && owed > 0 && can('money.refund') && refunding !== p.id && <button className="btn small" onClick={() => setRefunding(p.id)}>Refund</button>}
+                    </span>
+                  </div>
+                  {p.refunds.length > 0 && (
+                    <table style={{ marginTop: 6 }}>
+                      <tbody>
+                        {p.refunds.map((f) => {
+                          const [st, t] = REFUND_STATUS[f.status] ?? [f.status, ''];
+                          return (
+                            <tr key={f.id}>
+                              <td>Refund {money(f.amountCents, p.currency)}</td>
+                              <td className="muted small">{REFUND_REASONS.find(([k]) => k === f.reason)?.[1] ?? f.reason}</td>
+                              <td><span className={`badge ${t}`} title={f.failureCode ?? ''}>{st}</span></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                  {refunding === p.id && <RefundForm payment={p} maxCents={owed} onDone={() => { setRefunding(null); refresh(); }} onCancel={() => setRefunding(null)} />}
+                </div>
+              );
+            })}
+            {test.error && <p className="bad-text small">{test.error}</p>}
+            {job.status === 'installed' && !live && can('money.capture') && (
+              <div style={{ marginTop: 10 }}>
+                <button className="btn primary" disabled={charge.busy} onClick={() => void chargeNow()}>{charge.busy ? 'Starting…' : 'Charge now'}</button>
+                <span className="muted small" style={{ marginLeft: 10 }}>Charges the card saved at booking, if there is one.</span>
+                {charge.error && <p className="bad-text small">{charge.error}</p>}
+              </div>
+            )}
+            {showLedger && (
+              <Loading state={ledger}>
+                {() =>
+                  ledger.data && (
+                    <table style={{ marginTop: 10 }}>
+                      <thead><tr><th>Account</th><th style={{ textAlign: 'right' }}>Debit</th><th style={{ textAlign: 'right' }}>Credit</th></tr></thead>
+                      <tbody>
+                        {ledger.data.entries.map((e, i) => (
+                          <tr key={i}>
+                            <td>{ACCOUNT[e.account] ?? e.account}{e.memo ? <div className="muted small">{e.memo}</div> : null}</td>
+                            <td style={{ textAlign: 'right' }}>{e.debitCents ? money(e.debitCents, e.currency) : ''}</td>
+                            <td style={{ textAlign: 'right' }}>{e.creditCents ? money(e.creditCents, e.currency) : ''}</td>
+                          </tr>
+                        ))}
+                        <tr><th>Totals</th><th style={{ textAlign: 'right' }}>{money(ledger.data.totals.debitCents, job.currency)}</th><th style={{ textAlign: 'right' }}>{money(ledger.data.totals.creditCents, job.currency)}</th></tr>
+                      </tbody>
+                    </table>
+                  )
+                }
+              </Loading>
+            )}
+          </>
+        )}
+      </Loading>
+    </div>
+  );
+}
+
+/** Refunding part or all of what is left on a payment, with a reason the books keep. */
+function RefundForm({ payment, maxCents, onDone, onCancel }: { payment: Payment; maxCents: number; onDone: () => void; onCancel: () => void }) {
+  const [amount, setAmount] = useState((maxCents / 100).toFixed(2));
+  const [reason, setReason] = useState('customer_request');
+  const save = useSave('requestRefund');
+  const cents = Math.round(Number(amount.replace(/[$,\s]/g, '')) * 100);
+  const valid = Number.isFinite(cents) && cents > 0 && cents <= maxCents;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    if (await save.run({ params: { paymentId: payment.id }, body: { amountCents: cents, reason: reason as Payment['refunds'][number]['reason'] } })) {
+      toast(`Refund of ${money(cents, payment.currency)} sent to the payment provider.`);
+      onDone();
+    }
+  }
+
+  return (
+    <form className="form" style={{ marginTop: 10 }} onSubmit={(e) => void submit(e)}>
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <label className="field">Amount<input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!valid} /></label>
+        <label className="field">Reason
+          <select className="input" value={reason} onChange={(e) => setReason(e.target.value)}>{REFUND_REASONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        </label>
+      </div>
+      <p className="muted small">Up to {money(maxCents, payment.currency)}. The money goes back to the card it came from; this cannot be undone.</p>
+      {save.error && <p className="bad-text small">{save.error}</p>}
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn danger" disabled={!valid || save.busy}>{save.busy ? 'Refunding…' : `Refund ${valid ? money(cents, payment.currency) : ''}`}</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}

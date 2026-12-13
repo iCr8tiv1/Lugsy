@@ -1,6 +1,6 @@
 import { assignPlannedJob } from '@lugsy/dispatch';
 import { eraseMediaForCustomer, jobIdsForCustomer, type MediaStore } from '@lugsy/jobs';
-import { processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
+import { createPayment, getPayment, isPermanentProviderError, processRefund, removeCardsForJobs, type PaymentGateway } from '@lugsy/money';
 import { sendInvitationEmail, sendJobMessage, type MessageChannels, type MessageLinks } from '@lugsy/messages';
 import { autoOrderTiresForJob, cancelOrderForCancelledJob, recordInstall, type Distributors } from '@lugsy/supply';
 import { defineConsumer, type Consumer } from './consumer';
@@ -56,6 +56,30 @@ export function buildConsumers(deps: ConsumerDeps): readonly Consumer[] {
       topics: ['job.status_changed'],
       handle: async (event, ctx) => {
         if (event.payload.to === 'cancelled') await cancelOrderForCancelledJob(ctx.tx, deps.distributors, event.aggregate.id);
+      },
+    }),
+    /**
+     * Charges the card a customer saved when booking online, as soon as the technician marks the job
+     * installed: the customer is not asked again. The new payment's id is this event's id, so a retry
+     * after a crash reuses the provider's idempotency key and never charges twice (ADR 0016, 0031). No
+     * saved card, no payment account, or a job paid another way: nothing to do, the technician collects
+     * on site. A decline leaves the payment open for the technician to take another card on it.
+     */
+    defineConsumer({
+      name: 'money.charge_saved_card',
+      topics: ['job.status_changed'],
+      handle: async (event, ctx) => {
+        if (event.payload.to !== 'installed') return;
+        if (await getPayment(ctx.tx, event.id)) return; // this event already started its payment
+        try {
+          const r = await createPayment(ctx.tx, deps.payments, event.aggregate.id, { paymentId: event.id, savedCardOnly: true });
+          if (r.ok && r.payment.failureCode) console.warn(`[money] saved card for job ${event.aggregate.id} was declined (${r.payment.failureCode}); the technician collects on site`);
+        } catch (e) {
+          // The provider refused for good (a 4xx): no charge happened. Retrying cannot help; on-site
+          // collection still can. A temporary failure is thrown again and retried with backoff.
+          if (!isPermanentProviderError(e)) throw e;
+          console.warn(`[money] could not charge the saved card for job ${event.aggregate.id}: ${e.code}; the technician collects on site`);
+        }
       },
     }),
     /**

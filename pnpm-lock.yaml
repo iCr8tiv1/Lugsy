@@ -218,6 +218,9 @@ importers:
       '@lugsy/identity':
         specifier: workspace:*
         version: link:../../adapters/identity
+      '@lugsy/payments-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/payments
       '@lugsy/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

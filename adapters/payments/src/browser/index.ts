@@ -11,14 +11,22 @@ export interface CardFormSetup {
   clientSecret: string;
   /** The provider's publishable key. */
   publicKey: string | null;
-  /** The organization's account with the provider (cards are saved there, not to LUGSY's account). */
+  /** The organization's account with the provider (cards are saved and paid there, not to LUGSY's account). */
   account: string | null;
+  /**
+   * What the form is for: 'save' keeps a card for later (the booking site), 'pay' takes the payment
+   * now (the technician on site). Default 'save'.
+   */
+  purpose?: 'save' | 'pay';
 }
 
 export type CardFormResult = { ok: true; pending: boolean } | { ok: false; message: string };
 
 export interface CardForm {
-  /** Saves the card the customer typed. Asks for any bank check (3-D Secure) in the provider's own window. */
+  /**
+   * Saves the card the customer typed, or pays with it. Asks for any bank check (3-D Secure) in the
+   * provider's own window. `pending` means the provider is still checking: the result comes later.
+   */
   submit(): Promise<CardFormResult>;
   /** Fires once the form has drawn, and when it becomes complete or incomplete. */
   onChange(listener: (state: { ready: boolean; complete: boolean }) => void): void;
@@ -71,6 +79,13 @@ export async function mountCardForm(element: HTMLElement, setup: CardFormSetup, 
       listener(state);
     },
     async submit() {
+      if (setup.purpose === 'pay') {
+        const { error, paymentIntent } = await stripe.confirmPayment({ elements, redirect: 'if_required' });
+        if (error) return { ok: false, message: error.message ?? 'The card was not charged. Check the details and try again.' };
+        if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'requires_capture') return { ok: true, pending: false };
+        if (paymentIntent?.status === 'processing') return { ok: true, pending: true };
+        return { ok: false, message: 'The card was not charged. Try again or use another card.' };
+      }
       const { error, setupIntent } = await stripe.confirmSetup({ elements, redirect: 'if_required' });
       if (error) return { ok: false, message: error.message ?? 'The card could not be saved. Check the details and try again.' };
       if (setupIntent?.status === 'succeeded') return { ok: true, pending: false };

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import type { BookingSite, CreateOnlineBookingRequest, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
-import { GeocoderUnavailable, type GeocodeAddress, type Geocoder } from '@lugsy/maps-adapter';
+import type { GeocodeAddress, Geocoder } from '@lugsy/maps-adapter';
 import {
   addLocation,
   addVehicle,
@@ -24,6 +24,7 @@ import { bookQuote } from '@lugsy/jobs';
 import { cardSetupByRef, checkCardSaved, getProviderAccount, linkCardToJob, removeCardSetup, startCardSetup, type PaymentGateway } from '@lugsy/money';
 import { createQuote, decideQuote, previewPrice } from '@lugsy/quote';
 import { ApiError } from '../errors';
+import { addressNotFound, lookUp, mapsUnavailable } from '../maps';
 
 type GeocodedAddressView = z.infer<typeof GeocodedAddress>;
 
@@ -48,20 +49,6 @@ export interface BookingFlowDeps {
   paymentsPublicKey?: string | null | undefined;
 }
 
-const mapsUnavailable = () => new ApiError(503, 'maps.unavailable', 'Address lookup is not available right now', 'Try again in a few minutes.');
-
-/** Looks an address up, turning the provider being down into a 503 the customer can retry. */
-async function lookUp(geocoder: Geocoder, address: GeocodeAddress) {
-  try {
-    return await geocoder.geocode(address);
-  } catch (e) {
-    if (e instanceof GeocoderUnavailable) {
-      console.error(`[maps] ${geocoder.provider} unavailable: ${e.message}`);
-      throw mapsUnavailable();
-    }
-    throw e;
-  }
-}
 
 const pageNotFound = () => new ApiError(404, 'booking.page_not_found', 'There is no booking page at this address');
 const notAccepting = () => new ApiError(409, 'booking.not_accepting', 'This booking page is not taking bookings right now');
@@ -121,7 +108,7 @@ export async function locateAddress(tx: Tx, geocoder: Geocoder | null, address: 
   await pageContext(tx);
   if (!geocoder) throw mapsUnavailable();
   const point = await lookUp(geocoder, address);
-  if (!point) throw new ApiError(422, 'address.not_found', 'We could not find that address', 'Check the street and town.');
+  if (!point) throw addressNotFound();
   return { ...point, inServiceArea: await inServiceArea(tx, point) };
 }
 
@@ -207,7 +194,7 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
   let location = body.location;
   if (deps.geocoder) {
     const point = await lookUp(deps.geocoder, body.location.address);
-    if (!point) throw new ApiError(422, 'address.not_found', 'We could not find that address', 'Check the street and town.');
+    if (!point) throw addressNotFound();
     location = { ...body.location, lat: point.lat, lng: point.lng };
   }
   if (!(await inServiceArea(tx, location))) throw new ApiError(422, 'booking.out_of_area', 'That address is outside the service area');

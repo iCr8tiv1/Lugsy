@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { JobStatus } from '@lugsy/contracts';
 import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useLoad, windowText } from '../components/ui';
 import { JobPanel, zonedToUtc } from './JobPanel';
+import { NewJob } from './NewJob';
 
 /** Jobs by day and status, newest windows first; a row opens the job. */
 export function Jobs() {
-  const { client, org } = useConsole();
+  const { client, org, can } = useConsole();
   const [from, setFrom] = useState(todayIn(org.timeZone));
   const [days, setDays] = useState(7);
   const [status, setStatus] = useState<string>('');
   const [who, setWho] = useState<'' | 'none'>('');
   const [open, setOpen] = useState<string | null>(null);
+  const [booking, setBooking] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
 
   const start = zonedToUtc(`${from}T00:00`, org.timeZone);
@@ -25,6 +27,7 @@ export function Jobs() {
       <div className="head">
         <h1>Jobs</h1>
         <div className="row">
+          {can('jobs.book') && <button className="btn primary" onClick={() => setBooking(true)}>New job</button>}
           <label className="field" style={{ fontWeight: 400 }}><span className="sr">From</span><input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setCursor(undefined); }} /></label>
           <select className="input" style={{ width: 130 }} value={days} onChange={(e) => { setDays(Number(e.target.value)); setCursor(undefined); }} aria-label="How many days">
             {[1, 7, 14, 31].map((d) => <option key={d} value={d}>{d === 1 ? 'That day' : `${d} days`}</option>)}
@@ -64,6 +67,7 @@ export function Jobs() {
         )}
       </Loading>
       {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={jobs.reload} />}
+      {booking && <NewJob onClose={() => setBooking(false)} onBooked={(jobId) => { setBooking(false); jobs.reload(); setOpen(jobId); }} />}
     </div>
   );
 }

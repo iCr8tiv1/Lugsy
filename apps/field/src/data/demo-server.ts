@@ -1,4 +1,4 @@
-import { STANDARD_CHECKLIST, type ChecklistItem, type JobChecklist, type TechDay } from '@lugsy/contracts';
+import { STANDARD_CHECKLIST, type ChecklistItem, type JobChecklist, type Payment, type TechDay } from '@lugsy/contracts';
 import type { Uploader } from '@lugsy/field-client';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
 
@@ -7,6 +7,8 @@ import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
  * account. It follows the real API's field rules (ADR 0026): progress in order with catch-up, steps
  * only on site, measures inside their range, "installed" only with the checklist done, and one
  * answer per Idempotency-Key. A "No signal" switch makes every request fail like a dead zone.
+ * Payment uses the test provider, as on staging: the first stop booked online with a saved card, which
+ * is charged a few seconds after the job is installed; the others pay on site with the pretend card.
  */
 
 const DEMO_ORG = '0190f3c4-0000-7000-8000-00000000d0e0';
@@ -62,7 +64,36 @@ export function createDemoServer(o: { today: string; timeZone: string; latency?:
   const jobs = seed(o.today);
   const keys = new Map<string, unknown>();
   const media = new Map<string, { jobId: string; kind: string; stored: boolean; uploaded: boolean; takenAt: string; contentType: string; bytes: number; url: string | null }>();
-  const shift = { id: '0190f3c4-0000-7000-8000-0000000000b1', version: 1, clockInAt: null as string | null };
+  const shift = { id: '0190f3c4-0000-7000-8000-0000000000b1', version: 1, clockInAt: null as string | null, clockOutAt: null as string | null };
+  const payments = new Map<string, Payment & { startedAt: number }>();
+  /** What each demo job costs: its tires, install, valves, disposal, the mobile fee and 7% tax. */
+  const totalOf = (job: DemoJob, i: number) => {
+    const sub = job.quantity * (16900 + i * 1500 + 3000 + 500 + 600) + 2900;
+    return sub + Math.round(sub * 0.07);
+  };
+  const SAVED_CARD_JOB = 0;
+  const pay = (job: DemoJob, savedCard: boolean): Payment & { startedAt: number } => {
+    const i = jobs.indexOf(job);
+    const p = {
+      id: `0190f3c4-0000-7000-8000-0000000000e${i + 1}`, jobId: job.id, status: 'pending' as const, amountCents: totalOf(job, i), refundedCents: 0, currency: 'USD',
+      provider: 'test', failureCode: null, savedCard, refunds: [], version: 1, createdAt: new Date().toISOString(), startedAt: Date.now(),
+    };
+    payments.set(job.id, p);
+    return p;
+  };
+  const capture = (job: DemoJob) => {
+    const p = payments.get(job.id);
+    if (!p || p.status !== 'pending') return;
+    p.status = 'captured';
+    p.failureCode = null;
+    p.version += 1;
+    if (job.status === 'installed') job.status = 'paid';
+  };
+  const out = (p: Payment & { startedAt: number }): Payment => {
+    const copy: Partial<typeof p> = { ...p };
+    delete copy.startedAt;
+    return copy as Payment;
+  };
   let offline = false;
   let mediaSeq = 0;
   const wait = () => new Promise((r) => setTimeout(r, o.latency ?? 180));
@@ -110,7 +141,7 @@ export function createDemoServer(o: { today: string; timeZone: string; latency?:
     getTechDay: (): TechDay => ({
       date: o.today,
       timeZone: o.timeZone,
-      shift: { id: shift.id, start: jobs[0]!.window.start, end: jobs[4]!.window.end, clockInAt: shift.clockInAt, clockOutAt: null, version: shift.version },
+      shift: { id: shift.id, start: jobs[0]!.window.start, end: jobs[4]!.window.end, clockInAt: shift.clockInAt, clockOutAt: shift.clockOutAt, version: shift.version },
       van: { id: '0190f3c4-0000-7000-8000-0000000000c1', name: 'Van 3' },
       stops: jobs.map((j, i) => {
         const list = checklist(j);
@@ -137,6 +168,41 @@ export function createDemoServer(o: { today: string; timeZone: string; latency?:
       return { id: shift.id, clockInAt: shift.clockInAt, version: shift.version };
     },
 
+    clockOut: ({ body }) => {
+      if (!shift.clockInAt) throw problem(409, 'shift.not_clocked_in', 'Clock in first');
+      if (Number(body!.version) !== shift.version && !shift.clockOutAt) throw problem(409, 'version_conflict', 'Someone changed this shift');
+      shift.clockOutAt ??= new Date().toISOString();
+      shift.version += 1;
+      return { id: shift.id, clockInAt: shift.clockInAt, clockOutAt: shift.clockOutAt, version: shift.version };
+    },
+
+    listJobPayments: ({ params }) => {
+      const job = find(params!.jobId!);
+      const p = payments.get(job.id);
+      // The saved card's charge "comes back from the bank" a few seconds after it starts.
+      if (p?.savedCard && !p.failureCode && Date.now() - p.startedAt > 3500) capture(job);
+      return { items: p ? [out(p)] : [] };
+    },
+
+    createJobPayment: ({ params }) => {
+      const job = find(params!.jobId!);
+      if (job.status === 'paid' || job.status === 'closed') throw problem(409, 'payment.already_paid', 'This job is already paid');
+      if (job.status !== 'installed') throw problem(409, 'payment.job_not_payable', `A ${job.status} job cannot be paid yet`);
+      const p = payments.get(job.id) ?? pay(job, false);
+      return { payment: out(p), clientSecret: `test_pi_demo_${jobs.indexOf(job)}_secret_test`, publicKey: null, account: null };
+    },
+
+    completeTestPayment: ({ params, body }) => {
+      const job = find(params!.jobId!);
+      const p = payments.get(job.id);
+      if (!p || p.status !== 'pending') throw problem(409, 'payment.not_pending', 'This job has no payment waiting for a card');
+      if (body!.outcome === 'declined') {
+        p.failureCode = 'card_declined';
+        p.version += 1;
+      } else capture(job);
+      return out(p);
+    },
+
     getJobSite: ({ params }) => {
       const j = find(params!.jobId!);
       return {
@@ -156,6 +222,8 @@ export function createDemoServer(o: { today: string; timeZone: string; latency?:
       if (target <= from) return { job: jobOut(job), applied: false };
       if (to === 'installed' && !checklist(job).complete) throw problem(409, 'job.checklist_incomplete', 'Finish the checklist first', `Still to do: ${checklist(job).missing.join(', ')}`);
       job.status = to;
+      // Like the server's worker: the card saved at booking is charged as soon as the job is installed.
+      if (to === 'installed' && jobs.indexOf(job) === SAVED_CARD_JOB && !payments.has(job.id)) pay(job, true);
       return { job: jobOut(job), applied: true };
     },
 

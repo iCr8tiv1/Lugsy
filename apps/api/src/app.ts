@@ -85,7 +85,7 @@ export function createApp(deps: ApiDeps): Hono {
   route(endpoints.previewRuleSet, ({ body }) => previewRuleSet(body.ruleSet, body.samples));
 
   organizationRoutes(route);
-  customerRoutes(route);
+  customerRoutes(route, deps);
   pricingRoutes(route);
   quoteRoutes(route);
   jobRoutes(route);

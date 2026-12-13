@@ -38,6 +38,7 @@ async function view(tx: Tx, rows: PaymentRow[]): Promise<Payment[]> {
     currency: r.currency,
     provider: r.provider,
     failureCode: r.failure_code,
+    savedCard: r.card_setup_id !== null,
     refunds: refunds.rows
       .filter((f) => f.payment_id === r.id)
       .map((f) => ({ id: f.id, amountCents: Number(f.amount_cents), status: f.status, reason: f.reason, failureCode: f.failure_code, createdAt: f.created_at.toISOString() })),
@@ -94,15 +95,26 @@ export async function setProviderAccount(tx: Tx, gateway: PaymentGateway, accoun
 // Payments ------------------------------------------------------------
 
 export type CreatePaymentResult =
-  | { ok: true; payment: Payment; clientSecret: string }
-  | { ok: false; reason: 'job_not_found' | 'no_account' | 'account_not_enabled' | 'already_paid' }
+  | { ok: true; payment: Payment; clientSecret: string; accountRef: string }
+  | { ok: false; reason: 'job_not_found' | 'no_account' | 'account_not_enabled' | 'already_paid' | 'no_saved_card' }
   | { ok: false; reason: 'job_not_payable'; status: string };
+
+export interface CreatePaymentOptions {
+  /**
+   * The new payment's id. Callers that may run twice for the same reason (an event consumer) pass an id
+   * derived from that reason, so a retry after a crash reuses the provider's idempotency key and can
+   * never charge the card twice. Defaults to a fresh UUIDv7.
+   */
+  paymentId?: string;
+  /** Only charge a card saved at booking: with none, start nothing (the technician collects on site). */
+  savedCardOnly?: boolean;
+}
 
 /**
  * Starts collecting payment for an installed job. Asking again while a payment is pending returns the
  * same payment and the same client secret: the provider call is idempotent on LUGSY's payment id.
  */
-export async function createPayment(tx: Tx, gateway: PaymentGateway, jobId: string): Promise<CreatePaymentResult> {
+export async function createPayment(tx: Tx, gateway: PaymentGateway, jobId: string, options: CreatePaymentOptions = {}): Promise<CreatePaymentResult> {
   const facts = await jobPaymentFacts(tx, jobId);
   if (!facts) return { ok: false, reason: 'job_not_found' };
   if (facts.status === 'paid' || facts.status === 'closed') return { ok: false, reason: 'already_paid' };
@@ -122,14 +134,15 @@ export async function createPayment(tx: Tx, gateway: PaymentGateway, jobId: stri
     const clientSecret = await gateway.paymentSecret(existing.provider_ref, existing.account_ref ?? account.accountRef);
     const [payment] = await view(tx, [existing]);
     if (!payment) throw new Error('payment view failed');
-    return { ok: true, payment, clientSecret };
+    return { ok: true, payment, clientSecret, accountRef: existing.account_ref ?? account.accountRef };
   }
 
-  const paymentId = (await tx.query<{ id: string }>('select core.uuid_v7() as id')).rows[0]?.id ?? '';
-  const orgId = (await tx.query<{ id: string }>('select (select core.current_org_id())::text as id')).rows[0]?.id ?? '';
   // A card saved at booking is charged without the customer present. If it is declined, the same
   // provider payment stays open and the customer pays on site with another card.
   const saved = await savedCardForJob(tx, jobId, account.accountRef);
+  if (!saved && options.savedCardOnly) return { ok: false, reason: 'no_saved_card' };
+  const paymentId = options.paymentId ?? (await tx.query<{ id: string }>('select core.uuid_v7() as id')).rows[0]?.id ?? '';
+  const orgId = (await tx.query<{ id: string }>('select (select core.current_org_id())::text as id')).rows[0]?.id ?? '';
   const created = await gateway.createPayment({
     paymentId, orgId, jobId, amountCents: facts.totalCents, currency: facts.currency, accountRef: account.accountRef,
     ...(saved ? { savedCard: { customerRef: saved.customerRef, paymentMethodRef: saved.paymentMethodRef } } : {}),
@@ -151,7 +164,21 @@ export async function createPayment(tx: Tx, gateway: PaymentGateway, jobId: stri
   }
   const payment = (await view(tx, (await tx.query<PaymentRow>(`select ${PAYMENT_COLUMNS} from money.payments where id = $1`, [paymentId])).rows))[0];
   if (!payment) throw new Error('payment vanished after insert');
-  return { ok: true, payment, clientSecret: created.clientSecret };
+  return { ok: true, payment, clientSecret: created.clientSecret, accountRef: account.accountRef };
+}
+
+/**
+ * The job's payment still waiting for the provider, in the terms a provider event names it. Used only
+ * by the staging test-payment path, which finishes it as the provider's webhook would.
+ */
+export async function pendingPaymentForJob(tx: Tx, jobId: string) {
+  const r = (await tx.query<PaymentRow>(`select ${PAYMENT_COLUMNS} from money.payments where job_id = $1 and status = 'pending'`, [jobId])).rows[0];
+  return r ? { id: r.id, provider: r.provider, providerRef: r.provider_ref, amountCents: Number(r.amount_cents), currency: r.currency, accountRef: r.account_ref } : null;
+}
+
+/** One payment as the API shows it. */
+export async function getPayment(tx: Tx, paymentId: string): Promise<Payment | null> {
+  return (await view(tx, (await tx.query<PaymentRow>(`select ${PAYMENT_COLUMNS} from money.payments where id = $1`, [paymentId])).rows))[0] ?? null;
 }
 
 export async function listJobPayments(tx: Tx, jobId: string): Promise<Payment[]> {

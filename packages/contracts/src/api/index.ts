@@ -34,7 +34,7 @@ import {
 import { createDraftRuleSet, listRuleSets, previewRuleSet, publishRuleSet, updateDraftRuleSet } from './service-studio';
 import { acceptQuote, createQuote, getQuote, listQuotes, voidQuote } from './quotes';
 import { assignJob, createJob, getJob, getJobCandidates, getJobSite, listJobs, rescheduleJob, transitionJob } from './jobs';
-import { createJobPayment, getJobLedger, getPaymentAccount, listJobPayments, requestRefund, setPaymentAccount } from './payments';
+import { completeTestPayment, createJobPayment, getJobLedger, getPaymentAccount, listJobPayments, requestRefund, setPaymentAccount } from './payments';
 import {
   acceptInvitation,
   createInvitation,
@@ -131,6 +131,7 @@ export const endpoints = {
   updateTireOffer,
   createJobPayment,
   getJobLedger,
+  completeTestPayment,
   getPaymentAccount,
   listJobPayments,
   requestRefund,

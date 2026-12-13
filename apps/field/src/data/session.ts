@@ -269,12 +269,22 @@ export class FieldSession {
 
   // Actions --------------------------------------------------------------
 
-  /** Clocked in on the server, or a clock-in is waiting to send. */
+  /** Clocked in on the server, or a clock-in is waiting to send; a clock-out waiting to send ends it. */
   clockedIn(): boolean {
     const shift = this.state.day?.shift;
-    if (!shift) return false;
-    if (shift.clockInAt) return !shift.clockOutAt;
-    return this.state.outbox.queue.some((a) => a.kind === 'call' && a.operation === 'clockIn');
+    if (!shift || this.clockedOut()) return false;
+    if (shift.clockInAt) return true;
+    return this.queued('clockIn');
+  }
+
+  /** The shift is over: clocked out on the server, or a clock-out is waiting to send. */
+  clockedOut(): boolean {
+    const shift = this.state.day?.shift;
+    return Boolean(shift?.clockOutAt) || this.queued('clockOut');
+  }
+
+  private queued(operation: string): boolean {
+    return this.state.outbox.queue.some((a) => a.kind === 'call' && a.operation === operation);
   }
 
   async clockIn(): Promise<void> {
@@ -284,6 +294,41 @@ export class FieldSession {
     await this.outbox.call('clockIn', { params: { shiftId: shift.id }, body: { version: shift.version } }, { label: 'Clock in' });
     this.updateTracking();
     this.kick();
+  }
+
+  /**
+   * Ends the shift. Works without signal like clocking in. Refused while the clock-in itself is still
+   * waiting to send: the server has not started the shift yet, so there is nothing to end.
+   */
+  async clockOut(): Promise<{ ok: true } | { ok: false; message: string }> {
+    const shift = this.state.day?.shift;
+    if (!shift || !this.clockedIn()) return { ok: false, message: 'You are not clocked in.' };
+    if (!shift.clockInAt) return { ok: false, message: 'Your clock-in has not sent yet. Clock out once you have signal.' };
+    await this.outbox.call('clockOut', { params: { shiftId: shift.id }, body: { version: shift.version } }, { label: 'Clock out' });
+    this.updateTracking();
+    this.kick();
+    return { ok: true };
+  }
+
+  // Payment (needs signal: straight to the server, never queued) ----------
+
+  /** Whether everything this phone recorded for the job has reached the server. Payment needs that. */
+  jobSynced(jobId: string): boolean {
+    return !this.state.outbox.queue.some((a) => a.jobId === jobId);
+  }
+
+  async payments(jobId: string) {
+    return (await this.client.call('listJobPayments', { params: { jobId } })).items;
+  }
+
+  /** Starts (or picks up) the job's payment. The same payment comes back if one is already open. */
+  startPayment(jobId: string) {
+    return this.client.call('createJobPayment', { params: { jobId } });
+  }
+
+  /** Staging only: the pretend card of the test payment provider. */
+  finishTestPayment(jobId: string, outcome: 'succeeded' | 'declined') {
+    return this.client.call('completeTestPayment', { params: { jobId }, body: { outcome } });
   }
 
   /** Moves a job to its next field status. Refuses "installed" here when the checklist is not done. */

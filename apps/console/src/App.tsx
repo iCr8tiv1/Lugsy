@@ -7,7 +7,9 @@ import { createDemoClient } from './demo';
 import { Customers } from './screens/Customers';
 import { Fleet } from './screens/Fleet';
 import { Jobs } from './screens/Jobs';
+import { Settings } from './screens/Settings';
 import { Studio } from './screens/Studio';
+import { Supply } from './screens/Supply';
 import { Team } from './screens/Team';
 import { Today } from './screens/Today';
 
@@ -30,7 +32,9 @@ const SCREENS = [
   { id: 'customers', label: 'Customers', permission: 'customers.read', render: () => <Customers /> },
   { id: 'team', label: 'Team', permission: 'members.manage', render: () => <Team /> },
   { id: 'fleet', label: 'Vans and shifts', permission: 'dispatch.view', render: () => <Fleet /> },
+  { id: 'tires', label: 'Tires', permission: 'supply.read', render: () => <Supply /> },
   { id: 'studio', label: 'Prices', permission: 'pricing.preview', render: () => <Studio /> },
+  { id: 'settings', label: 'Settings', permission: 'org.manage', render: () => <Settings /> },
 ] as const;
 
 const localToday = () => new Intl.DateTimeFormat('en-CA').format(new Date());

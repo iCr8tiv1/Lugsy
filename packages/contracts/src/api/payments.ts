@@ -27,6 +27,8 @@ export const Payment = z.object({
   currency: CurrencyCode,
   provider: z.string(),
   failureCode: z.string().nullable(),
+  /** Charged to the card the customer saved when booking, without them present. */
+  savedCard: z.boolean(),
   refunds: z.array(Refund),
   version,
   createdAt: timestamp,
@@ -40,7 +42,12 @@ export const CreatePaymentResponse = z.object({
    * details. Returned once; the payment is captured when the provider confirms it.
    */
   clientSecret: z.string(),
+  /** The provider's publishable key for its card form; null for the test provider, which has no form. */
+  publicKey: z.string().nullable(),
+  /** The organization's account at the provider, which the card form takes payment into; null for the test provider. */
+  account: z.string().nullable(),
 });
+export type CreatePaymentResponse = z.infer<typeof CreatePaymentResponse>;
 
 export const PaymentAccount = z.object({
   provider: z.string(),
@@ -148,4 +155,22 @@ export const getJobLedger = defineEndpoint({
   sideEffects: false,
   request: { params: JobParams },
   response: { status: 200, body: JobLedger },
+});
+
+export const CompleteTestPaymentRequest = z.object({
+  /** What the pretend card does: pay, or be declined so the decline path can be tried. */
+  outcome: z.enum(['succeeded', 'declined']).default('succeeded'),
+});
+
+export const completeTestPayment = defineEndpoint({
+  operationId: 'completeTestPayment',
+  method: 'POST',
+  path: '/v1/jobs/{jobId}/payments/test-complete',
+  summary: 'Staging only: finish the job\'s pending payment with a pretend card (test payment provider only)',
+  tags: ['payments'],
+  permission: 'money.capture',
+  feature: null,
+  sideEffects: true,
+  request: { params: JobParams, body: CompleteTestPaymentRequest },
+  response: { status: 200, body: Payment },
 });

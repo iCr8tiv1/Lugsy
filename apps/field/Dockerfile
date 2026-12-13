@@ -16,5 +16,8 @@ ENV VITE_LUGSY_API_URL=${VITE_LUGSY_API_URL} VITE_LUGSY_AUTH_URL=${VITE_LUGSY_AU
 RUN pnpm install --offline --frozen-lockfile && pnpm --filter @lugsy/field build
 
 FROM caddy:2-alpine
+# The technician takes payment in the payment provider's own form (ADR 0031): allow its script and frames, nothing more.
+ENV CSP_SCRIPT_EXTRA="https://js.stripe.com https://*.js.stripe.com" \
+    CSP_FRAME_EXTRA="https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com"
 COPY tools/static/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/apps/field/dist /srv

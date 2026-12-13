@@ -5,6 +5,9 @@ export {
   getProviderAccount,
   setProviderAccount,
   createPayment,
+  pendingPaymentForJob,
+  getPayment,
+  type CreatePaymentOptions,
   listJobPayments,
   applyProviderEvent,
   requestRefund,
@@ -18,7 +21,7 @@ export {
   type RefundRequestResult,
   type ProcessRefundResult,
 } from './app/payments';
-export type { PaymentGateway, ProviderEvent } from './domain/gateway';
+export { isPermanentProviderError, type PaymentGateway, type ProviderEvent } from './domain/gateway';
 export { ACCOUNTS, captureEntries, refundEntries } from './domain/ledger';
 export {
   startCardSetup,

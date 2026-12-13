@@ -6,8 +6,8 @@ import { hasCardForm, mountCardForm, type CardFormSetup } from '../src/browser';
 
 const setup: CardFormSetup = { provider: 'stripe', clientSecret: 'seti_123_secret_abc', publicKey: 'pk_test_abc', account: 'acct_123' };
 
-function fakeStripe(result: { error?: { message?: string }; setupIntent?: { status: string } }) {
-  const calls: Record<string, unknown[]> = { load: [], elements: [], create: [], mount: [], confirm: [] };
+function fakeStripe(result: { error?: { message?: string }; setupIntent?: { status: string }; paymentIntent?: { status: string } }) {
+  const calls: Record<string, unknown[]> = { load: [], elements: [], create: [], mount: [], confirm: [], pay: [] };
   const handlers: Record<string, (e: unknown) => void> = {};
   const form = {
     on: (event: string, fn: (e: unknown) => void) => ((handlers[event] = fn), form),
@@ -18,6 +18,7 @@ function fakeStripe(result: { error?: { message?: string }; setupIntent?: { stat
   const stripe = {
     elements: (o: unknown) => (calls.elements!.push(o), elements),
     confirmSetup: async (o: unknown) => (calls.confirm!.push(o), result),
+    confirmPayment: async (o: unknown) => (calls.pay!.push(o), result),
   } as unknown as Stripe;
   const load = async (key: string, options?: unknown) => (calls.load!.push([key, options]), stripe);
   return { calls, handlers, load };
@@ -62,5 +63,19 @@ describe('the card form', () => {
   it('refuses to mount for the test provider, and says so when the provider’s script cannot load', async () => {
     await expect(mountCardForm({} as HTMLElement, { ...setup, provider: 'test' })).rejects.toThrow(/No card form/);
     await expect(mountCardForm({} as HTMLElement, setup, {}, async () => null)).rejects.toThrow(/could not load/);
+  });
+
+  it('takes a payment on site with the same form: the payment is confirmed, never a card saved', async () => {
+    const pay: CardFormSetup = { ...setup, clientSecret: 'pi_9_secret_x', purpose: 'pay' };
+    const paid = fakeStripe({ paymentIntent: { status: 'succeeded' } });
+    expect(await (await mountCardForm({} as HTMLElement, pay, {}, paid.load)).submit()).toEqual({ ok: true, pending: false });
+    expect([paid.calls.pay, paid.calls.confirm]).toEqual([[expect.objectContaining({ redirect: 'if_required' })], []]);
+    expect(paid.calls.elements).toEqual([expect.objectContaining({ clientSecret: 'pi_9_secret_x' })]);
+    const checking = fakeStripe({ paymentIntent: { status: 'processing' } });
+    expect(await (await mountCardForm({} as HTMLElement, pay, {}, checking.load)).submit()).toEqual({ ok: true, pending: true });
+    const declined = fakeStripe({ error: { message: 'Your card has insufficient funds.' } });
+    expect(await (await mountCardForm({} as HTMLElement, pay, {}, declined.load)).submit()).toEqual({ ok: false, message: 'Your card has insufficient funds.' });
+    const stuck = fakeStripe({ paymentIntent: { status: 'requires_payment_method' } });
+    expect(await (await mountCardForm({} as HTMLElement, pay, {}, stuck.load)).submit()).toMatchObject({ ok: false });
   });
 });
