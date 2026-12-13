@@ -200,8 +200,8 @@ export function createRouter(app: Hono, deps: ApiDeps) {
               : fail(403, 'auth.not_member', 'Not a member of this organization');
           }
           const principal = s.access.principal;
-          const denial = authorize(principal, endpoint.permission, endpoint.feature);
-          if (denial) return fail(denial.status, denial.code, denial.code === 'plan.feature_unavailable' ? 'Not included in your plan' : 'Not allowed', denial.detail);
+          const denial = authorize(principal, endpoint.permission, endpoint.feature, endpoint.flag);
+          if (denial) return fail(denial.status, denial.code, denial.code === 'plan.feature_unavailable' ? 'Not included in your plan' : denial.code === 'flag.off' ? 'Not switched on for your organization yet' : 'Not allowed', denial.detail);
 
           const orgRate = deps.rateLimiter.take(`org:${orgId}`, principal.plan.limits.apiRequestsPerMinute, deps.now());
           if (!orgRate.allowed) return limited(orgRate, 'organization');

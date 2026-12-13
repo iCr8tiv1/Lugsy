@@ -1,8 +1,37 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Tracking } from '@lugsy/contracts';
 import { createClient, LugsyApiError } from '@lugsy/sdk';
+import { Booking } from './booking/Booking';
+import { createBookingDemo } from './booking/demo';
+import { slugFrom } from './booking/logic';
 import { demoTracking } from './demo';
 import { describe, STEPS, tokenFromHash, windowLabel } from './tracking';
+
+/*
+ * LUGSY's customer pages. /<slug> (or #book/<slug>) is a company's booking site; /#<token> is the
+ * tracking page for one appointment.
+ */
+/** A build for a preview can open on a booking site instead of the tracking demo (VITE_DEFAULT_BOOKING=demo). */
+const defaultBooking = import.meta.env.VITE_DEFAULT_BOOKING as string | undefined;
+const routeOf = () => slugFrom(location.pathname, location.hash) ?? (defaultBooking && !location.hash ? defaultBooking : null);
+
+export function App() {
+  const [route, setRoute] = useState(routeOf);
+  useEffect(() => {
+    const onHash = () => setRoute(routeOf());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  if (route) {
+    // The preview and local development, with no API, book with a pretend company.
+    const demo = !client || route === 'demo';
+    return <Booking slug={route} client={demo ? demoBooking() : client} demo={demo} />;
+  }
+  return <TrackingPage />;
+}
+
+let demoClient: ReturnType<typeof createBookingDemo> | null = null;
+const demoBooking = () => (demoClient ??= createBookingDemo());
 
 /*
  * The customer's tracking page: opened from the link in their booking messages (ADR 0028). It asks the
@@ -15,7 +44,7 @@ const client = apiUrl ? createClient({ baseUrl: apiUrl }) : null;
 
 type State = { kind: 'loading' } | { kind: 'missing' } | { kind: 'ready'; tracking: Tracking; stale: boolean; demo: boolean };
 
-export function App() {
+function TrackingPage() {
   const [token, setToken] = useState(() => tokenFromHash(location.hash));
   const [state, setState] = useState<State>({ kind: 'loading' });
   const demoStart = useRef(Date.now());

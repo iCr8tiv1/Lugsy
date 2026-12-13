@@ -36,8 +36,8 @@ export async function createOrganization(
     if (code === 'LG012') return { ok: false, reason: 'bad_time_zone' };
     throw e;
   }
-  const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[]; plan_key: string; time_zone: string; currency: string }>(
-    `select o.id, o.name, o.kind, m.role_keys, p.key as plan_key, o.time_zone, o.currency
+  const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[]; plan_key: string; time_zone: string; currency: string; flags: string[] }>(
+    `select o.id, o.name, o.kind, m.role_keys, p.key as plan_key, o.time_zone, o.currency, core.flags_for_org(o.id) as flags
        from core.organizations o join core.plans p on p.id = o.plan_id
        join core.memberships m on m.org_id = o.id and m.user_id = (select core.current_user_id())
       where o.id = $1`,
@@ -45,7 +45,7 @@ export async function createOrganization(
   );
   const r = rows[0];
   if (!r) throw new Error('the new organization is not visible to its creator');
-  return { ok: true, organization: { orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys, planKey: r.plan_key, timeZone: r.time_zone, currency: r.currency } };
+  return { ok: true, organization: { orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys, planKey: r.plan_key, timeZone: r.time_zone, currency: r.currency, flags: r.flags } };
 }
 
 // The organization ------------------------------------------------------

@@ -14,6 +14,8 @@ export interface MemoryFixture {
   memberships: Array<{ orgId: string; userId: string; roleKeys: string[]; status?: 'invited' | 'active' | 'suspended' | 'removed'; unitId?: string | null }>;
   /** Organization-specific roles. Standard roles and plans are always present. */
   roles?: Array<{ orgId: string; key: string; permissions: string[] }>;
+  /** Feature flags on per organization (ADR 0029): flag key to the organizations it is on for, or 'all'. */
+  flags?: Record<string, string[] | 'all'>;
 }
 
 const noSql: Tx = {
@@ -26,6 +28,11 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
   const committed = new Map<string, { hash: string; response: StoredResponse }>();
   const inFlight = new Map<string, Promise<void>>();
   const id = (orgId: string, key: string) => `${orgId}\u0000${key}`;
+  const flagsFor = (orgId: string) =>
+    Object.entries(fixture.flags ?? {})
+      .filter(([, on]) => on === 'all' || on.includes(orgId))
+      .map(([key]) => key)
+      .sort();
 
   const accessFor = (userId: string, orgId: string): AccessResult => {
     const org = fixture.organizations.find((o) => o.id === orgId);
@@ -43,6 +50,7 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
         roleKeys: m.roleKeys,
         permissions: permissionsFor(m.roleKeys, visibleRoles),
         plan: planFromRow(org.planKey, plans.get(org.planKey)),
+        flags: new Set(flagsFor(orgId)),
       },
     };
   };
@@ -63,7 +71,7 @@ export function createMemoryTenancy(fixture: MemoryFixture): Tenancy & { idempot
             .filter((m) => m.userId === ctx.userId && (m.status ?? 'active') === 'active')
             .flatMap((m) => {
               const o = fixture.organizations.find((x) => x.id === m.orgId && (x.status ?? 'active') === 'active');
-              return o ? [{ orgId: o.id, name: o.name, kind: o.kind, roleKeys: m.roleKeys, planKey: o.planKey, timeZone: 'America/New_York', currency: 'USD' }] : [];
+              return o ? [{ orgId: o.id, name: o.name, kind: o.kind, roleKeys: m.roleKeys, planKey: o.planKey, timeZone: 'America/New_York', currency: 'USD', flags: flagsFor(o.id) }] : [];
             })
             .sort((a, b) => a.name.localeCompare(b.name) || a.orgId.localeCompare(b.orgId)),
       };
@@ -126,8 +134,9 @@ export interface QueryablePool {
  */
 export async function seedFixture(owner: QueryablePool, f: MemoryFixture): Promise<void> {
   await owner.query("insert into core.cells (key, region) values ('test-cell', 'test') on conflict do nothing");
+  // Users are global and suites share a database, so another suite may have added the same test user.
   for (const u of f.users) {
-    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3)', [u.id, u.email ?? null, u.displayName]);
+    await owner.query('insert into core.users (id, email, display_name) values ($1, $2, $3) on conflict (id) do nothing', [u.id, u.email ?? null, u.displayName]);
   }
   for (const o of f.organizations) {
     await owner.query(

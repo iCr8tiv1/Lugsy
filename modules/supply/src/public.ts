@@ -18,6 +18,7 @@ export {
   orgsWithLateOrders,
   flagLateOrders,
   onHand,
+  stockUsage,
   type CreateAccountResult,
   type CreateLocationResult,
   type OrderForJobResult,

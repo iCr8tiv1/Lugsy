@@ -23,3 +23,17 @@ export function paymentsProviderFrom(s: PaymentsSettings): PaymentsProvider {
   return createStripeProvider({ secretKey: s.STRIPE_SECRET_KEY, webhookSecret: s.STRIPE_WEBHOOK_SECRET });
 }
 
+
+/**
+ * The provider plus, with the test provider only, a way for a staging booking page to finish a pretend
+ * card form (ADR 0029). Real providers collect cards in their own forms, so this is null for them.
+ */
+export function paymentsFrom(s: PaymentsSettings): { provider: PaymentsProvider; completeTestCard: ((clientSecret: string, nowMs: number) => boolean) | null } {
+  if (s.PAYMENTS_PROVIDER !== 'test') return { provider: paymentsProviderFrom(s), completeTestCard: null };
+  if (s.NODE_ENV === 'production') throw new Error('The test payments provider cannot run in production; set PAYMENTS_PROVIDER=stripe');
+  const test = createTestPaymentsProvider({ webhookSecret: s.TEST_PAYMENTS_WEBHOOK_SECRET });
+  return {
+    provider: test.provider,
+    completeTestCard: (clientSecret, nowMs) => test.completeTestCard(clientSecret, nowMs),
+  };
+}

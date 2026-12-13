@@ -1,0 +1,21 @@
+{
+  "name": "@lugsy/intel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Intelligence: suggestions for the office and the people's decisions on them. v0 is rule-based: jobs at risk of running late, tires to reorder (ADR 0029).",
+  "exports": {
+    ".": "./src/public.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --exclude \"test/**/*.pg.test.ts\""
+  },
+  "dependencies": {
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/core": "workspace:*",
+    "@lugsy/dispatch": "workspace:*",
+    "@lugsy/supply": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

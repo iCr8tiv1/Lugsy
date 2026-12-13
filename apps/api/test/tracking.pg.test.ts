@@ -95,6 +95,16 @@ describe('the tracking link', () => {
   });
 });
 
+describe('technicians', () => {
+  it('lists field workers by name for people who view dispatch, not for technicians', async () => {
+    const res = await send('GET', '/v1/technicians', 'owner');
+    expect(res.status).toBe(200);
+    // Owners hold field work too (a one-person shop): everyone who can do jobs is listed.
+    expect(((await res.json()) as { items: Array<{ userId: string }> }).items.map((t) => t.userId).sort()).toEqual([ids.owner, ids.tech].sort());
+    expect((await send('GET', '/v1/technicians', 'tech')).status).toBe(403);
+  });
+});
+
 describe('the job’s messages', () => {
   it('lists what the customer was sent for the office, not for technicians', async () => {
     const recorded = { email: { send: async () => ({ ok: true as const, provider: 'test', ref: null }) }, sms: null };

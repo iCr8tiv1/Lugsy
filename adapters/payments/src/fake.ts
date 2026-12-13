@@ -70,7 +70,7 @@ export function createTestPaymentsProvider(options: { webhookSecret: string; ref
     return { rawBody, headers: { 'stripe-signature': sign(options.webhookSecret, rawBody, Math.floor(nowMs / 1000)) } };
   };
 
-  return {
+  const test = {
     provider,
     /** Simulates the customer completing (or failing) payment: returns the signed webhook to deliver. */
     paymentWebhook(providerRef: string, outcome: 'succeeded' | 'failed', nowMs: number, override: { amountCents?: number; eventId?: string; account?: string } = {}) {
@@ -92,6 +92,16 @@ export function createTestPaymentsProvider(options: { webhookSecret: string; ref
     refundWebhook(providerRef: string, outcome: 'succeeded' | 'failed', nowMs: number) {
       const r = refunds.get(providerRef);
       return webhook('refund.updated', { id: providerRef, amount: r?.amountCents ?? 0, status: outcome, metadata: { lugsy_org_id: r?.orgId, lugsy_refund_id: r?.refundId } }, nowMs, r?.accountRef);
+    },
+    /**
+     * What a staging booking page's pretend card form does: saves a card for the setup behind this client
+     * secret, as if the customer had typed one into the provider's form. False for an unknown secret.
+     */
+    completeTestCard(clientSecret: string, nowMs: number): boolean {
+      const setupRef = /^(.+)_secret_test$/.exec(clientSecret)?.[1];
+      if (!setupRef || !setups.has(setupRef)) return false;
+      test.completeSetup(setupRef, 'succeeded', nowMs);
+      return true;
     },
     /** Simulates the customer finishing the card form: updates the provider's state and returns the signed webhook. */
     completeSetup(setupRef: string, outcome: 'succeeded' | 'failed', nowMs: number) {
@@ -117,4 +127,5 @@ export function createTestPaymentsProvider(options: { webhookSecret: string; ref
     },
     refundCalls: () => refundCalls,
   };
+  return test;
 }

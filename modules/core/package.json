@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run test/tenancy.pg.test.ts"
+    "test:db": "vitest run --no-file-parallelism test/tenancy.pg.test.ts test/flags.pg.test.ts"
   },
   "dependencies": {
     "@lugsy/contracts": "workspace:*",

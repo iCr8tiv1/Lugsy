@@ -26,6 +26,12 @@ describe('API configuration', () => {
     expect(c.LUGSY_RELEASE).toBeUndefined();
   });
 
+  it('keeps the test geocoder out of production and checks its centre', () => {
+    expect(loadConfig({ DATABASE_URL: db, ...auth, MAPS_TEST_CENTER: '42.35,-71.05' }).MAPS_TEST_CENTER).toBe('42.35,-71.05');
+    expect(() => loadConfig({ DATABASE_URL: db, ...auth, MAPS_TEST_CENTER: 'Boston' })).toThrow(/MAPS_TEST_CENTER/);
+    expect(() => loadConfig({ DATABASE_URL: db, ...auth, NODE_ENV: 'production', PAYMENTS_PROVIDER: 'stripe', MAPS_PROVIDER: 'test' })).toThrow(/test geocoder/);
+  });
+
   it('refuses a deployment that talks to the database in plain text', () => {
     expect(() => loadConfig({ DATABASE_URL: db, ...staging })).toThrow(
       /DATABASE_URL: DATABASE_URL must use TLS/,

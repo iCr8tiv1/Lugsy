@@ -217,6 +217,15 @@ export const MessageRecordedV1 = z.object({
   reason: z.string().nullable(),
 });
 
+/** suggestion.created, .updated, .accepted, .rejected and .expired, version 1: Intelligence v0 (ADR 0029). Ids only. */
+export const SuggestionChangedV1 = z.object({
+  suggestionId: uuid,
+  kind: z.string(),
+  subjectType: z.string(),
+  subjectId: uuid,
+  status: z.enum(['proposed', 'accepted', 'rejected', 'expired']),
+});
+
 /** Every event type, its current version and payload schema. core.emit validates against this. */
 export const EVENTS = {
   'customer.created': { version: 1, payload: CustomerCreatedV1 },
@@ -283,6 +292,11 @@ export const EVENTS = {
   'supply.stock_installed': { version: 1, payload: SupplyStockInstalledV1 },
   'job.tracking_link_created': { version: 1, payload: JobTrackingLinkCreatedV1 },
   'message.sent': { version: 1, payload: MessageRecordedV1 },
+  'suggestion.created': { version: 1, payload: SuggestionChangedV1 },
+  'suggestion.updated': { version: 1, payload: SuggestionChangedV1 },
+  'suggestion.accepted': { version: 1, payload: SuggestionChangedV1 },
+  'suggestion.rejected': { version: 1, payload: SuggestionChangedV1 },
+  'suggestion.expired': { version: 1, payload: SuggestionChangedV1 },
   'message.not_sent': { version: 1, payload: MessageRecordedV1 },
 } as const;
 export type EventType = keyof typeof EVENTS;

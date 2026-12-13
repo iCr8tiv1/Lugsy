@@ -24,7 +24,7 @@ export { emit, type ActorKind } from './app/events';
 export { redactStoredResponses } from './app/idempotency-redaction';
 export { memberCan, membersWithPermission, memberDisplayName } from './app/members';
 export { lockFor } from './app/locks';
-export { organizationProfile, type OrganizationProfile } from './app/organization-profile';
+export { currentOrgFlags, organizationProfile, orgsWithFlag, type OrganizationProfile } from './app/organization-profile';
 export { inServiceArea } from './app/zones';
 export { createPgTenancy, type PgPool, type PgClient, type PgTenancyOptions } from './infra/pg-tenancy';
 export { databaseTls, databaseTlsProblem, isDeployed, normalisePem, pgPoolOptions, readCaSetting, readPasswordSetting, urlHasPassword, type DatabaseTls, type PgConnectionOptions, type PgPoolOptions } from './infra/pg-connection';

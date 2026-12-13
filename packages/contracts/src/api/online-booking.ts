@@ -104,6 +104,11 @@ export const BookingSite = z.object({
   accepting: z.boolean(),
   windowMinutes: z.number().int(),
   horizonDays: z.number().int(),
+  /**
+   * The organization's booking website is switched on (feature flag booking_site). The API flow works
+   * either way; the website shows the booking form only when this is true.
+   */
+  website: z.boolean(),
 });
 
 export const BookingOffersQuery = z.object({
@@ -341,3 +346,50 @@ export type TireOffer = z.infer<typeof TireOffer>;
 export type BookingSite = z.infer<typeof BookingSite>;
 export type PricedOffer = z.infer<typeof PricedOffer>;
 export type OnlineBooking = z.infer<typeof OnlineBooking>;
+export type BookingOffers = z.infer<typeof BookingOffers>;
+export type CreatedOnlineBooking = z.infer<typeof CreatedOnlineBooking>;
+
+export const GeocodeQuery = z.object({
+  line1: z.string().trim().min(1).max(200),
+  line2: z.string().trim().max(200).optional(),
+  city: z.string().trim().min(1).max(100),
+  region: z.string().trim().min(1).max(100),
+  postalCode: z.string().trim().min(1).max(20),
+  country: z.string().trim().length(2).default('US'),
+});
+export const GeocodedAddress = z.object({
+  lat: z.number(),
+  lng: z.number(),
+  /** exact (a building), street, or area (postal code or town). */
+  precision: z.enum(['exact', 'street', 'area']),
+  /** Whether the company works there. Booking an address outside is refused. */
+  inServiceArea: z.boolean(),
+});
+
+export type GeocodedAddress = z.infer<typeof GeocodedAddress>;
+
+export const geocodeBookingAddress = defineEndpoint({
+  operationId: 'geocodeBookingAddress',
+  method: 'GET',
+  path: '/v1/public/booking/{slug}/geocode',
+  summary: 'Where an address is on the map, and whether this company works there',
+  tags: ['public-booking'],
+  permission: 'public',
+  feature: null,
+  sideEffects: false,
+  request: { params: slugParams, query: GeocodeQuery },
+  response: { status: 200, body: GeocodedAddress },
+});
+
+export const completeTestCard = defineEndpoint({
+  operationId: 'completeTestCard',
+  method: 'POST',
+  path: '/v1/public/booking/{slug}/bookings/{bookingId}/test-card',
+  summary: 'Staging only: finish the pretend card form of the test payment provider',
+  tags: ['public-booking'],
+  permission: 'public',
+  feature: null,
+  sideEffects: true,
+  request: { params: bookingParams, body: z.object({ clientSecret: z.string().min(10).max(200) }) },
+  response: { status: 200, body: z.object({ saved: z.literal(true) }) },
+});

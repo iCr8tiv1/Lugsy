@@ -1,0 +1,28 @@
+{
+  "name": "@lugsy/console",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The office console for dispatchers and owners: the day's board, jobs, customers, team, vans and shifts, and Service Studio (ADR 0029). Behind the console feature flag.",
+  "scripts": {
+    "dev": "vite --port 5175",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/montserrat": "^5.3.1",
+    "@lugsy/contracts": "workspace:*",
+    "@lugsy/identity": "workspace:*",
+    "@lugsy/sdk": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "jsdom": "^27.0.0"
+  }
+}

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import type { BookingSite, CreateOnlineBookingRequest, OnlineBooking, PricedOffer } from '@lugsy/contracts';
+import type { BookingSite, CreateOnlineBookingRequest, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
+import type { GeocodeAddress, Geocoder } from '@lugsy/maps-adapter';
 import {
   addLocation,
   addVehicle,
@@ -17,12 +18,14 @@ import {
   type OnlineBookingRecord,
 } from '@lugsy/booking';
 import { getPublishedRuleSet, getTireOffer, listTireOffers, normalizeSize } from '@lugsy/catalog';
-import { inServiceArea, organizationProfile, type Tenancy, type Tx } from '@lugsy/core';
+import { currentOrgFlags, inServiceArea, organizationProfile, type Tenancy, type Tx } from '@lugsy/core';
 import { bookableWindows, holdWindow, largestRim, releaseHold, takeHoldForJob, type WindowSettings } from '@lugsy/dispatch';
 import { bookQuote } from '@lugsy/jobs';
 import { cardSetupByRef, checkCardSaved, getProviderAccount, linkCardToJob, removeCardSetup, startCardSetup, type PaymentGateway } from '@lugsy/money';
 import { createQuote, decideQuote, previewPrice } from '@lugsy/quote';
 import { ApiError } from '../errors';
+
+type GeocodedAddressView = z.infer<typeof GeocodedAddress>;
 
 /*
  * Online booking, end to end. A customer picks tires and a window on an organization's booking page,
@@ -90,7 +93,36 @@ export async function bookingSite(tx: Tx): Promise<BookingSite> {
     accepting: await accepting(tx),
     windowMinutes: page.settings.windowMinutes,
     horizonDays: page.settings.horizonDays,
+    website: (await currentOrgFlags(tx)).has('booking_site'),
   };
+}
+
+/** Where an address is, and whether the company works there. Needs the page switched on, like the rest of the flow. */
+export async function locateAddress(tx: Tx, geocoder: Geocoder | null, address: GeocodeAddress): Promise<GeocodedAddressView> {
+  await pageContext(tx);
+  if (!geocoder) throw new ApiError(503, 'maps.unavailable', 'Address lookup is not available right now', 'Try again later.');
+  const point = await geocoder.geocode(address);
+  if (!point) throw new ApiError(422, 'address.not_found', 'We could not find that address', 'Check the street and town.');
+  return { ...point, inServiceArea: await inServiceArea(tx, point) };
+}
+
+/**
+ * Staging only: finishes the test provider's pretend card form for this booking. Refused unless the
+ * client secret belongs to this booking's card, so it cannot complete anyone else's.
+ */
+export async function completeTestCardForBooking(
+  tx: Tx,
+  completeTestCard: ((clientSecret: string, nowMs: number) => boolean) | null,
+  bookingId: string,
+  clientSecret: string,
+  nowMs: number,
+): Promise<{ saved: true }> {
+  if (!completeTestCard) throw new ApiError(404, 'booking.test_card_unavailable', 'Test cards work only with the test payment provider');
+  const setupRef = /^(.+)_secret_test$/.exec(clientSecret)?.[1];
+  const setup = setupRef ? await cardSetupByRef(tx, 'test', setupRef) : null;
+  if (!setup || setup.bookingId !== bookingId) throw new ApiError(404, 'booking.not_found', 'Booking not found');
+  if (!completeTestCard(clientSecret, nowMs)) throw new ApiError(409, 'booking.card_incomplete', 'That card form has expired', 'Start the booking again.');
+  return { saved: true };
 }
 
 const describeTire = (o: { brand: string; model: string; size: string }) => `${o.brand} ${o.model} ${o.size}`;

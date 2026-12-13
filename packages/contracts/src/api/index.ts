@@ -1,5 +1,6 @@
+import { decideSuggestion, listSuggestions, refreshSuggestions } from './intel';
 import { getMeta } from './meta';
-import { getMe } from './me';
+import { getMe, getMyAccess } from './me';
 import { buildPlan, getBoard, getDispatchSettings, setDispatchSettings } from './dispatch-board';
 import {
   cancelSupplierOrder,
@@ -49,6 +50,8 @@ import {
   updateOrganization,
 } from './organizations';
 import {
+  completeTestCard,
+  geocodeBookingAddress,
   confirmOnlineBooking,
   createOnlineBooking,
   createTireOffer,
@@ -64,10 +67,17 @@ import {
 import { completeMedia, createMedia, getChecklist, getTechDay, listMedia, recordProgress, recordStep, sendPings } from './field';
 import { getTracking } from './tracking';
 import { listJobMessages } from './messages';
-import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listVans, updateShift, updateVan } from './dispatch';
+import { cancelShift, clockIn, clockOut, createShift, createVan, listShifts, listTechnicians, listVans, updateShift, updateVan } from './dispatch';
 
 /** Every public API operation. Add new endpoints here; the API, OpenAPI and SDK all read this map. */
 export const endpoints = {
+  listSuggestions,
+  decideSuggestion,
+  refreshSuggestions,
+  completeTestCard,
+  geocodeBookingAddress,
+  listTechnicians,
+  getMyAccess,
   getTracking,
   listJobMessages,
   completeMedia,
@@ -185,3 +195,4 @@ export * from './dispatch-board';
 export * from './field';
 export * from './tracking';
 export * from './messages';
+export * from './intel';

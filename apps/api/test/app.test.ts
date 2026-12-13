@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Me, ApiMeta, PreviewRuleSetResponse, ProblemDetails } from '@lugsy/contracts';
-import { headers, ids, makeTestApp } from './harness';
+import { createMemoryTenancy } from '@lugsy/core/testing';
+import { MyAccess } from '@lugsy/contracts';
+import { fixture, headers, ids, makeTestApp } from './harness';
 
 const rules = { currency: 'USD', installCentsPerTire: 3000, valveCentsPerTire: 500, disposalCentsPerTire: 600, mobileFeeCents: 2900, taxBasisPoints: 700 };
 const previewBody = { ruleSet: rules, samples: [{ label: 'Touring set of four', tirePriceCents: 14800, tireCount: 4 }] };
@@ -35,6 +37,41 @@ describe('public endpoints', () => {
     expect(get.headers.get('access-control-expose-headers')).toContain('x-request-id');
     // With no origins set, nothing is added.
     expect((await app.request('/v1/meta', { headers: { origin: 'https://tech.lugsy.app' } })).headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('tells any member what they may do in the organization, with its flags', async () => {
+    const { app: flagged } = makeTestApp({ tenancy: createMemoryTenancy({ ...fixture, flags: { console: [ids.fleet], intel_suggestions: [ids.solo] } }) });
+    const access = async (who: 'owner' | 'tech', org: string) => {
+      const res = await flagged.request('/v1/me/access', { headers: headers(who, org) });
+      expect(res.status).toBe(200);
+      return MyAccess.parse(await res.json());
+    };
+    const tech = await access('tech', ids.fleet);
+    expect(tech).toMatchObject({ orgId: ids.fleet, roles: ['technician'], flags: ['console'] });
+    expect(tech.permissions).toEqual(expect.arrayContaining(['jobs.read', 'jobs.work']));
+    expect(tech.permissions).not.toContain('customers.read');
+    const owner = await access('owner', ids.fleet);
+    expect(owner.permissions).toContain('members.manage');
+    expect(owner.features).toContain('dispatch_board');
+    expect((await access('owner', ids.solo)).flags).toEqual(['intel_suggestions']);
+    // Not a member: refused like any organization endpoint.
+    expect((await flagged.request('/v1/me/access', { headers: headers('stranger', ids.fleet) })).status).toBe(403);
+    // The list of organizations carries each one's flags.
+    const me = await (await flagged.request('/v1/me', { headers: headers('owner') })).json() as { organizations: Array<{ id: string; flags: string[] }> };
+    expect(me.organizations.find((o) => o.id === ids.fleet)?.flags).toEqual(['console']);
+  });
+
+  it('says whether it can do its work on /health/ready, separately from /health', async () => {
+    let dbUp = true;
+    const { app: checked } = makeTestApp({ readiness: { database: async () => dbUp, storage: async () => true } });
+    expect(await (await checked.request('/health/ready')).json()).toEqual({ status: 'ready', checks: { database: 'ok', storage: 'ok' } });
+    dbUp = false;
+    const down = await checked.request('/health/ready');
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual({ status: 'unavailable', checks: { database: 'down', storage: 'ok' } });
+    expect((await checked.request('/health')).status).toBe(200);
+    const { app: hung } = makeTestApp({ readiness: { database: () => new Promise(() => undefined) } });
+    expect((await hung.request('/health/ready')).status).toBe(503);
   });
 
   it('serves /v1/meta without sign-in, with a request id and rate-limit headers', async () => {

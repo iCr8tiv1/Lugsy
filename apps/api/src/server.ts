@@ -1,3 +1,5 @@
+// Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
+import { telemetry } from './instrument';
 import { serve } from '@hono/node-server';
 import pg from 'pg';
 import { createPgTenancy, pgPoolOptions } from '@lugsy/core';
@@ -5,7 +7,8 @@ import { createJwtVerifier } from '@lugsy/identity';
 import { createApp } from './app';
 import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
-import { paymentsProviderFrom } from '@lugsy/payments-adapter';
+import { geocoderFrom } from '@lugsy/maps-adapter';
+import { paymentsFrom } from '@lugsy/payments-adapter';
 import { loadConfig } from './config';
 import { createMemoryRateLimiter } from './rate-limit';
 
@@ -45,10 +48,13 @@ const storageCheck = await probeStorage(storage);
 if (storageCheck.ok) console.warn(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Photo uploads will fail until it is fixed.`);
 
+const payments = paymentsFrom(config);
 const app = createApp({
   identity,
   tenancy,
-  payments: paymentsProviderFrom(config),
+  payments: payments.provider,
+  completeTestCard: payments.completeTestCard,
+  geocoder: geocoderFrom(config),
   distributors: distributorsFrom(config),
   storage,
   rateLimiter: createMemoryRateLimiter(),
@@ -57,6 +63,10 @@ const app = createApp({
   corsOrigins: config.CORS_ORIGINS,
   now: () => Date.now(),
   release: config.LUGSY_RELEASE,
+  readiness: {
+    database: async () => (await pool.query('select 1 as ok')).rows.length === 1,
+    storage: async () => (await probeStorage(storage)).ok,
+  },
 });
 
 const server = serve({ fetch: app.fetch, port: config.PORT });
@@ -64,7 +74,7 @@ const release = config.LUGSY_RELEASE ? `, release ${config.LUGSY_RELEASE.slice(0
 console.warn(`LUGSY API listening on :${config.PORT} (${config.NODE_ENV}${release})`);
 
 const shutdown = () => {
-  server.close(() => void pool.end().finally(() => process.exit(0)));
+  server.close(() => void Promise.allSettled([pool.end(), telemetry.shutdown()]).finally(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();
 };
 process.on('SIGTERM', shutdown);

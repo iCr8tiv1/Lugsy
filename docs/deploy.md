@@ -114,7 +114,9 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `TRUST_PROXY`      | `true` (Railway's edge sets `X-Forwarded-For`)                         |
 | `PAYMENTS_PROVIDER`| `test` in staging; `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (*secret*) in production |
 
-| `CORS_ORIGINS`     | the technician app's address, e.g. `https://tech.lugsy.app` (comma-separated, exact https origins). Empty: no browser app can call the API |
+| `CORS_ORIGINS`     | the web apps' addresses: technician app, tracking and booking site, console (comma-separated, exact https origins). Empty: no browser app can call the API |
+| `MAPS_PROVIDER`    | unset: `test` outside production (made-up points for the booking site), `off` in production until a real provider is added (ADR 0029) |
+| `MAPS_TEST_CENTER` | optional `lat,lng` the test geocoder spreads addresses around (default Tampa) |
 
 `PORT` is set by Railway. Optional tuning: `DB_POOL_MAX` (10) and the `RATE_LIMIT_*` settings in `apps/api/src/config.ts`.
 
@@ -138,7 +140,36 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 The images set `NODE_ENV=production` by default, the strictest mode, so a service that forgets to set it
 gets production's rules (Stripe and a checked certificate) and refuses to start rather than running loose.
 
-### Web apps: technician app (`apps/field`, ADR 0027) and tracking page (`apps/web`, ADR 0028)
+### Monitoring (both services, ADR 0029)
+
+| Variable | Value |
+| -------- | ----- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the OTLP/HTTP address of any tracing and metrics backend. Unset: telemetry is off |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | *secret* if the backend needs a key, e.g. `authorization=Bearer …` |
+| `OTEL_TRACES_SAMPLER_ARG`     | share of traces kept; defaults to 1 on staging, 0.2 in production |
+
+Uptime monitors: `GET /health` (the process answers) and `GET /health/ready` (database and storage work;
+503 names the failing check) on the API, and `/health` on the workers and each web app.
+
+### Feature flags (ADR 0029)
+
+Flags live in `core.feature_flags`; every change is logged in `core.feature_flag_changes`. Change them with
+the `postgres` login (the SQL editor), never the app's:
+
+```sql
+-- One company:
+update core.feature_flags set allow_orgs = array_append(allow_orgs, '<org id>') where key = 'console';
+-- A share of companies (the same ones stay in as it grows):
+update core.feature_flags set rollout_percent = 10 where key = 'booking_site';
+-- Everyone, or switch one company off whatever else says:
+update core.feature_flags set enabled = true where key = 'intel_suggestions';
+update core.feature_flags set deny_orgs = array_append(deny_orgs, '<org id>') where key = 'intel_suggestions';
+```
+
+Flags: `console` (the office console), `booking_site` (the booking website; the booking API works
+regardless), `intel_suggestions` (suggestions on Today's board and their endpoints).
+
+### Web apps: technician app (`apps/field`, ADR 0027), tracking page and booking site (`apps/web`, ADR 0028, 0029), console (`apps/console`, ADR 0029)
 
 Each has a Dockerfile that builds the app and serves it with Caddy (`tools/static/Caddyfile`: security
 headers, long caching for hashed files, `/health`). On Railway, add a service per app from the repo with
@@ -151,7 +182,11 @@ arguments), and generate a domain. Then:
 - in Supabase → Authentication → URL configuration, set the Site URL to the technician app's domain, so
   the confirmation email for a new account opens it.
 
-The tracking page needs only `VITE_LUGSY_API_URL`.
+The tracking page and booking site (`apps/web`) need only `VITE_LUGSY_API_URL`. A company's booking site is
+`https://<web-domain>/<booking page slug>`; it shows the form when the company has the `booking_site` flag.
+
+The console (`apps/console/Dockerfile`) needs the same three `VITE_*` values as the technician app. Add its
+domain to the API's `CORS_ORIGINS`, and to Supabase's redirect URLs.
 
 A static web app: `pnpm --filter @lugsy/field build` writes `apps/field/dist`. It is told where things are at
 build time; none of these are secret:

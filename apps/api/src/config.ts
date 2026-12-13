@@ -74,6 +74,13 @@ export const ApiConfig = z
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     TEST_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default(LOCAL_TEST_WEBHOOK_SECRET),
+    /** Address lookup for the booking site. 'test' (made-up points) outside production by default; 'off' in production until a real provider is added. */
+    MAPS_PROVIDER: z.enum(['test', 'off']).optional(),
+    /** "lat,lng" the test geocoder spreads addresses around. */
+    MAPS_TEST_CENTER: z.string().regex(/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/).optional(),
+  })
+  .refine((e) => e.MAPS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
+    message: 'The test geocoder cannot run in production; leave MAPS_PROVIDER unset or set it to off',
   })
   .refine((e) => e.PAYMENTS_PROVIDER !== 'test' || e.NODE_ENV !== 'production', {
     message: 'The test payments provider cannot run in production; set PAYMENTS_PROVIDER=stripe',

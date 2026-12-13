@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FEATURES, FLAGS, PERMISSIONS } from '../access';
 import { defineEndpoint } from './endpoint';
 
 export const MyOrganization = z.object({
@@ -10,6 +11,8 @@ export const MyOrganization = z.object({
   planKey: z.string(),
   timeZone: z.string(),
   currency: z.string(),
+  /** Feature flags on for this organization (ADR 0029). Apps hide what is not on. */
+  flags: z.array(z.enum(FLAGS)),
 });
 export type MyOrganization = z.infer<typeof MyOrganization>;
 
@@ -31,4 +34,28 @@ export const getMe = defineEndpoint({
   sideEffects: false,
   request: {},
   response: { status: 200, body: Me },
+});
+
+/** What the caller may do in the selected organization: their permissions, plan features and flags. */
+export const MyAccess = z.object({
+  orgId: z.uuid(),
+  roles: z.array(z.string()),
+  /** Permissions known to this build; custom roles' other words are left out. */
+  permissions: z.array(z.enum(PERMISSIONS)),
+  features: z.array(z.enum(FEATURES)),
+  flags: z.array(z.enum(FLAGS)),
+});
+export type MyAccess = z.infer<typeof MyAccess>;
+
+export const getMyAccess = defineEndpoint({
+  operationId: 'getMyAccess',
+  method: 'GET',
+  path: '/v1/me/access',
+  summary: 'What you may do in the selected organization, so apps show only what works',
+  tags: ['identity'],
+  permission: 'member',
+  feature: null,
+  sideEffects: false,
+  request: {},
+  response: { status: 200, body: MyAccess },
 });

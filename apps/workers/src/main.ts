@@ -1,3 +1,5 @@
+// Must stay the first import: wires traces and metrics before anything creates a tracer or meter.
+import { telemetry } from './instrument';
 import pg from 'pg';
 import { createPgWorkerDb, pgPoolOptions } from '@lugsy/core';
 import { loadConfig } from './config';
@@ -7,10 +9,10 @@ import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
 import { messagingFrom } from '@lugsy/messaging-adapter';
 import { buildConsumers } from './consumers';
-import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning } from './retention';
+import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning, sweepSuggestions } from './retention';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
-import { lateOrders, plansBuilt, purged } from './telemetry';
+import { lateOrders, plansBuilt, purged, suggestionsCount } from './telemetry';
 import { startHealthServer, workerHealth } from './health';
 
 // A bad setting stops start-up with one readable line listing every problem, not a stack trace.
@@ -104,6 +106,8 @@ const deadlinesLoop = runLoop(
   async () => {
     lateOrders.add(await sweepLateOrders(db));
     plansBuilt.add(await sweepPlanning(db, (orgId, e) => console.error(`[planning] org ${orgId}: ${e instanceof Error ? e.message : String(e)}`)));
+    const s = await sweepSuggestions(db, () => new Date(), (orgId, e) => console.error(`[intel] org ${orgId}: ${e instanceof Error ? e.message : String(e)}`));
+    for (const [outcome, n] of Object.entries(s)) if (n > 0) suggestionsCount.add(n, { outcome });
     return { busy: false };
   },
   config.DEADLINE_CHECK_MINUTES * 60_000,
@@ -130,7 +134,7 @@ const shutdown = () => {
   stop.abort();
   health?.close();
   void Promise.all([relay, retention, deadlinesLoop, watch])
-    .then(() => pool.end())
+    .then(() => Promise.allSettled([pool.end(), telemetry.shutdown()]))
     .finally(() => process.exit(0));
   setTimeout(() => process.exit(1), 15_000).unref();
 };

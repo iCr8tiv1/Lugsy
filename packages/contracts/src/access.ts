@@ -55,12 +55,28 @@ export const FEATURES = [
 export type Feature = (typeof FEATURES)[number];
 
 /**
+ * Feature flags: switches for work that is built but not yet on for everyone (ADR 0029). Unlike plan
+ * features they are not something a company buys; LUGSY turns them on per company, for a share of
+ * companies, or for all. The rules are data in core.feature_flags; only the names live in code.
+ */
+export const FLAGS = [
+  /** The office console (apps/console). */
+  'console',
+  /** The customer booking site (apps/web) for companies with a booking page. */
+  'booking_site',
+  /** Rule-based suggestions for the office: jobs at risk of running late, tires to reorder. */
+  'intel_suggestions',
+] as const;
+export type Flag = (typeof FLAGS)[number];
+
+/**
  * Who may call an endpoint:
  * - 'public': anyone, no sign-in.
  * - 'authenticated': any signed-in user; no organization selected.
+ * - 'member': any active member of the selected organization, whatever their role.
  * - a Permission: a signed-in member of the selected organization whose roles grant it.
  */
-export type EndpointPermission = 'public' | 'authenticated' | Permission;
+export type EndpointPermission = 'public' | 'authenticated' | 'member' | Permission;
 export type EndpointScope = 'public' | 'user' | 'org';
 
 export const scopeOf = (permission: EndpointPermission): EndpointScope =>

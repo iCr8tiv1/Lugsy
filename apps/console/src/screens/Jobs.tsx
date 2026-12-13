@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { JobStatus } from '@lugsy/contracts';
+import { Loading, money, statusLabel, StatusBadge, todayIn, useConsole, useLoad, windowText } from '../components/ui';
+import { JobPanel, zonedToUtc } from './JobPanel';
+
+/** Jobs by day and status, newest windows first; a row opens the job. */
+export function Jobs() {
+  const { client, org } = useConsole();
+  const [from, setFrom] = useState(todayIn(org.timeZone));
+  const [days, setDays] = useState(7);
+  const [status, setStatus] = useState<string>('');
+  const [who, setWho] = useState<'' | 'none'>('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+
+  const start = zonedToUtc(`${from}T00:00`, org.timeZone);
+  const end = new Date(Date.parse(start) + days * 86_400_000).toISOString();
+  const jobs = useLoad(
+    () => client.call('listJobs', { query: { from: start, to: end, limit: 50, ...(status ? { status: status as JobStatus } : {}), ...(who ? { assignedTo: who } : {}), ...(cursor ? { cursor } : {}) } }),
+    [start, end, status, who, cursor],
+  );
+
+  return (
+    <div className="page">
+      <div className="head">
+        <h1>Jobs</h1>
+        <div className="row">
+          <label className="field" style={{ fontWeight: 400 }}><span className="sr">From</span><input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setCursor(undefined); }} /></label>
+          <select className="input" style={{ width: 130 }} value={days} onChange={(e) => { setDays(Number(e.target.value)); setCursor(undefined); }} aria-label="How many days">
+            {[1, 7, 14, 31].map((d) => <option key={d} value={d}>{d === 1 ? 'That day' : `${d} days`}</option>)}
+          </select>
+          <select className="input" style={{ width: 170 }} value={status} onChange={(e) => { setStatus(e.target.value); setCursor(undefined); }} aria-label="Status">
+            <option value="">Every status</option>
+            {JobStatus.options.filter((s) => s !== 'draft').map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+          </select>
+          <label className="check"><input type="checkbox" checked={who === 'none'} onChange={(e) => { setWho(e.target.checked ? 'none' : ''); setCursor(undefined); }} />Unassigned only</label>
+        </div>
+      </div>
+      <Loading state={jobs}>
+        {() => (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>When</th><th>Status</th><th>Work</th><th>Assigned</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+                <tbody>
+                  {jobs.data!.items.map((j) => (
+                    <tr key={j.id} className="click" onClick={() => setOpen(j.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(j.id)}>
+                      <td>{windowText(j.window, org.timeZone)}</td>
+                      <td><StatusBadge status={j.status} /></td>
+                      <td>{j.lines.find((l) => l.kind === 'tire')?.description ?? j.lines[0]?.description ?? '—'}</td>
+                      <td>{j.assignedUserId ? 'Yes' : <span className="muted">Not yet</span>}</td>
+                      <td style={{ textAlign: 'right' }}>{money(j.totalCents, j.currency)}</td>
+                    </tr>
+                  ))}
+                  {jobs.data!.items.length === 0 && <tr><td colSpan={5} className="empty">No jobs match.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="row">
+              {cursor && <button className="btn" onClick={() => setCursor(undefined)}>Back to first page</button>}
+              {jobs.data!.nextCursor && <button className="btn" onClick={() => setCursor(jobs.data!.nextCursor ?? undefined)}>More</button>}
+            </div>
+          </>
+        )}
+      </Loading>
+      {open && <JobPanel jobId={open} onClose={() => setOpen(null)} onChanged={jobs.reload} />}
+    </div>
+  );
+}

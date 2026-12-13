@@ -36,9 +36,10 @@ async function loadAccess(tx: Tx, userId: string, orgId: string): Promise<Access
     role_keys: string[] | null;
     membership_status: string | null;
     unit_id: string | null;
+    flags: string[];
   }>(
     `select o.kind, o.status as org_status, p.key as plan_key, p.entitlements,
-            m.role_keys, m.status as membership_status, m.unit_id
+            m.role_keys, m.status as membership_status, m.unit_id, core.flags_for_org(o.id) as flags
        from core.organizations o
        join core.plans p on p.id = o.plan_id
        left join core.memberships m on m.org_id = o.id and m.user_id = $1
@@ -64,6 +65,7 @@ async function loadAccess(tx: Tx, userId: string, orgId: string): Promise<Access
       roleKeys: row.role_keys,
       permissions: permissionsFor(row.role_keys, roles.rows.map((r) => ({ orgId: r.org_id, key: r.key, permissions: r.permissions }))),
       plan: planFromRow(row.plan_key, row.entitlements),
+      flags: new Set(row.flags),
     },
   };
 }
@@ -105,15 +107,15 @@ const userScopeFor = (tx: Tx): UserScope => ({
     return r ? { id: r.id, email: r.email, displayName: r.display_name } : null;
   },
   async organizations(): Promise<MembershipSummary[]> {
-    const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[]; plan_key: string; time_zone: string; currency: string }>(
-      `select o.id, o.name, o.kind, m.role_keys, p.key as plan_key, o.time_zone, o.currency
+    const { rows } = await tx.query<{ id: string; name: string; kind: string; role_keys: string[]; plan_key: string; time_zone: string; currency: string; flags: string[] }>(
+      `select o.id, o.name, o.kind, m.role_keys, p.key as plan_key, o.time_zone, o.currency, core.flags_for_org(o.id) as flags
          from core.memberships m
          join core.organizations o on o.id = m.org_id
          join core.plans p on p.id = o.plan_id
         where m.user_id = (select core.current_user_id()) and m.status = 'active' and o.status = 'active'
         order by o.name, o.id`,
     );
-    return rows.map((r) => ({ orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys, planKey: r.plan_key, timeZone: r.time_zone, currency: r.currency }));
+    return rows.map((r) => ({ orgId: r.id, name: r.name, kind: r.kind, roleKeys: r.role_keys, planKey: r.plan_key, timeZone: r.time_zone, currency: r.currency, flags: r.flags }));
   },
 });
 
