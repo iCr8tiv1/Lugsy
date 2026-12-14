@@ -12,3 +12,4 @@ export const lateOrders = meter.createCounter('lugsy.supply.late_orders', { desc
 export const plansBuilt = meter.createCounter('lugsy.dispatch.plans_built', { description: 'Route plans built on schedule' });
 export const messagesCount = meter.createCounter('lugsy.messages', { description: 'Customer and invitation messages by kind, channel and status' });
 export const suggestionsCount = meter.createCounter('lugsy.intel.suggestions', { description: 'Suggestions opened, refreshed and expired by the rules, by outcome' });
+export const catalogSynced = meter.createCounter('lugsy.catalog.synced', { description: 'Catalog rows brought in or switched off by the catalog sync, by kind' });

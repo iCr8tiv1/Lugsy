@@ -8,7 +8,7 @@ const cents = z.number().int();
 export const QuoteStatus = z.enum(['open', 'accepted', 'expired', 'void']);
 
 export const QuoteLineView = z.object({
-  kind: z.enum(['tire', 'service', 'fee', 'discount', 'tax']),
+  kind: z.enum(['tire', 'wheel', 'service', 'fee', 'discount', 'tax']),
   code: z.string(),
   description: z.string(),
   quantity: z.number(),

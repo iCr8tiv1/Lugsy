@@ -12,7 +12,8 @@ export interface OnlineBookingDetails {
   /** textUpdates: the customer ticked "Text me updates". Missing on bookings started before step 17. */
   contact: { name: string; phone: string; email?: string | undefined; textUpdates?: boolean | undefined };
   marketingOk: boolean;
-  vehicle: { year?: number | undefined; make: string; model: string; tireSize: string };
+  /** fitment: the catalog vehicle it was picked from (ADR 0035), kept on the customer's vehicle record. */
+  vehicle: { year?: number | undefined; make: string; model: string; trim?: string | undefined; tireSize: string; fitment?: { source: string; ref: string } | undefined };
   location: { address: { line1: string; line2?: string | undefined; city: string; region: string; postalCode: string; country: string }; lat: number; lng: number; siteNotes?: string | undefined };
   tire: { description: string; productId: string | null };
 }
@@ -20,7 +21,10 @@ export interface OnlineBookingDetails {
 export interface OnlineBookingRecord extends OnlineBooking {
   holdId: string;
   cardSetupId: string | null;
-  offerId: string;
+  /** One of the company's tire offers, or null for a catalog tire. */
+  offerId: string | null;
+  /** The catalog tire, priced by the company's catalog rules; null for an offer. */
+  tireProductId: string | null;
   tireCount: number;
   unitPriceCents: number;
   details: OnlineBookingDetails | null;
@@ -32,11 +36,11 @@ export interface OnlineBookingRecord extends OnlineBooking {
 type Row = {
   id: string; status: OnlineBooking['status']; failure_code: string | null; window_start: Date; window_end: Date;
   total_cents: string; currency: string; expires_at: Date; confirmed_at: Date | null; hold_id: string; card_setup_id: string | null;
-  offer_id: string; tire_count: number; unit_price_cents: string; details: OnlineBookingDetails | null;
+  offer_id: string | null; tire_product_id: string | null; tire_count: number; unit_price_cents: string; details: OnlineBookingDetails | null;
   customer_id: string | null; job_id: string | null; request_hash: string;
 };
 const COLUMNS = `id, status, failure_code, window_start, window_end, total_cents, currency, expires_at, confirmed_at, hold_id,
-  card_setup_id, offer_id, tire_count, unit_price_cents, details, customer_id, job_id, request_hash`;
+  card_setup_id, offer_id, tire_product_id, tire_count, unit_price_cents, details, customer_id, job_id, request_hash`;
 const toRecord = (r: Row): OnlineBookingRecord => ({
   id: r.id,
   status: r.status,
@@ -49,6 +53,7 @@ const toRecord = (r: Row): OnlineBookingRecord => ({
   holdId: r.hold_id,
   cardSetupId: r.card_setup_id,
   offerId: r.offer_id,
+  tireProductId: r.tire_product_id,
   tireCount: r.tire_count,
   unitPriceCents: Number(r.unit_price_cents),
   details: r.details,
@@ -83,7 +88,8 @@ export interface StartOnlineBooking {
   idempotencyKey: string;
   requestHash: string;
   window: { start: string; end: string };
-  offerId: string;
+  offerId: string | null;
+  tireProductId?: string | null | undefined;
   tireCount: number;
   unitPriceCents: number;
   totalCents: number;
@@ -96,11 +102,11 @@ export interface StartOnlineBooking {
 /** Records a new online booking awaiting its card. The caller has already checked the key is new. */
 export async function startOnlineBooking(tx: Tx, input: StartOnlineBooking): Promise<OnlineBookingRecord> {
   const { rows } = await tx.query<Row>(
-    `insert into booking.online_bookings (org_id, idempotency_key, request_hash, window_start, window_end, offer_id, tire_count,
+    `insert into booking.online_bookings (org_id, idempotency_key, request_hash, window_start, window_end, offer_id, tire_product_id, tire_count,
                                           unit_price_cents, total_cents, currency, hold_id, expires_at, details)
-     values ((select core.current_org_id()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+     values ((select core.current_org_id()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb)
      returning ${COLUMNS}`,
-    [input.idempotencyKey, input.requestHash, input.window.start, input.window.end, input.offerId, input.tireCount,
+    [input.idempotencyKey, input.requestHash, input.window.start, input.window.end, input.offerId, input.tireProductId ?? null, input.tireCount,
       input.unitPriceCents, input.totalCents, input.currency, input.holdId, input.expiresAt, JSON.stringify(input.details)],
   );
   const b = toRecord(rows[0] as Row);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ChecklistStep, RuleSet, RuleSetVersion, TireOffer } from '@lugsy/contracts';
 import { CHECKLIST_PHOTO_KINDS, MEASURE_UNITS, TIRE_SIZE_PATTERN } from '@lugsy/contracts/light';
 import { Loading, money, toast, useConsole, useLoad, useSave } from '../components/ui';
+import { catalogUnitPrice } from '@lugsy/quote-engine';
 
 const UNIT: Record<string, string> = { ft_lb: 'ft-lb', nm: 'N·m', psi: 'psi', kpa: 'kPa', mm: 'mm', in32: '/32"' };
 const SAMPLES = [
@@ -168,6 +169,8 @@ function Editor({ published, draft, editable, onSaved }: { published: RuleSetVer
           </fieldset>
         </div>
 
+        <CatalogPricingCard rules={rules} editable={editable} onChange={setRules} />
+
         <div className="card">
           <div className="head"><h2>Checklist</h2><span className="muted small">What technicians record before a job counts as installed</span></div>
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Checklist steps" style={{ marginTop: 10 }}>
@@ -215,6 +218,67 @@ function Editor({ published, draft, editable, onSaved }: { published: RuleSetVer
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+const CATALOG_DEFAULT: NonNullable<RuleSet['catalog']> = { tireMarkupBp: 1500, wheelMarkupBp: 2000, rounding: 'ninety_nine', wheelInstallCentsPerWheel: 1500, featuredBrands: [] };
+const ROUNDING: Record<NonNullable<RuleSet['catalog']>['rounding'], string> = { cent: 'To the cent', dollar: 'Whole dollars', ninety_nine: 'Ending in .99' };
+
+/**
+ * How the vehicle catalog is priced (ADR 0035): the catalog's list price plus a markup, rounded. Saved
+ * with the price list, so a booking is always checked against the prices it was shown.
+ */
+function CatalogPricingCard({ rules, editable, onChange }: { rules: RuleSet; editable: boolean; onChange: (r: RuleSet) => void }) {
+  const c = rules.catalog;
+  const [brands, setBrands] = useState((c?.featuredBrands ?? []).join(', '));
+  useEffect(() => setBrands((rules.catalog?.featuredBrands ?? []).join(', ')), [rules.catalog?.featuredBrands?.join(',')]);
+  const set = (patch: Partial<NonNullable<RuleSet['catalog']>>) => onChange({ ...rules, catalog: { ...(c ?? CATALOG_DEFAULT), ...patch } });
+  const pct = (k: 'tireMarkupBp' | 'wheelMarkupBp') => ({
+    value: c ? (c[k] / 100).toString() : '',
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [k]: Math.round(Number(e.target.value) * 100) }),
+  });
+  const example = c ? catalogUnitPrice(15000, c.tireMarkupBp, c.rounding) : null;
+  return (
+    <div className="card">
+      <div className="head">
+        <h2>Vehicle catalog</h2>
+        <span className="muted small">Customers pick their vehicle and see the tires that fit</span>
+      </div>
+      <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: '12px 0 0' }}>
+        <label className="check-row">
+          <input type="checkbox" checked={Boolean(c)} onChange={(e) => onChange(e.target.checked ? { ...rules, catalog: c ?? CATALOG_DEFAULT } : { ...rules, catalog: undefined })} />
+          <span>Sell from the catalog, priced by these rules</span>
+        </label>
+        {c && (
+          <div className="form" style={{ marginTop: 12 }}>
+            <div className="two">
+              <label className="field">Tire markup on list price (%)<input className="input" type="number" min={-90} max={500} step="0.5" {...pct('tireMarkupBp')} /></label>
+              <label className="field">Wheel markup on list price (%)<input className="input" type="number" min={-90} max={500} step="0.5" {...pct('wheelMarkupBp')} /></label>
+              <label className="field">Round prices
+                <select className="input" value={c.rounding} onChange={(e) => set({ rounding: e.target.value as NonNullable<RuleSet['catalog']>['rounding'] })}>
+                  {Object.entries(ROUNDING).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select>
+              </label>
+              <label className="field">Wheel fitting, per wheel ({rules.currency})
+                <input className="input" type="number" min={0} step="0.01" value={(c.wheelInstallCentsPerWheel / 100).toFixed(2)} onChange={(e) => set({ wheelInstallCentsPerWheel: Math.round(Number(e.target.value) * 100) })} />
+              </label>
+            </div>
+            <label className="field">Featured brands <span className="muted small">shown first, marked Recommended (comma between brands)</span>
+              <input
+                className="input"
+                value={brands}
+                placeholder="Michelin, Goodyear"
+                onChange={(e) => {
+                  setBrands(e.target.value);
+                  set({ featuredBrands: e.target.value.split(',').map((b) => b.trim()).filter(Boolean).slice(0, 10) });
+                }}
+              />
+            </label>
+            {example !== null && <p className="muted small">A tire listed at {money(15000, rules.currency)} sells for {money(example, rules.currency)}.</p>}
+          </div>
+        )}
+      </fieldset>
     </div>
   );
 }

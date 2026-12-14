@@ -109,6 +109,12 @@ export const BookingSite = z.object({
    * either way; the website shows the booking form only when this is true.
    */
   website: z.boolean(),
+  /** The vehicle catalog is on (flag catalog_vehicle_search, a catalog to read and catalog prices published). */
+  vehicleSearch: z.boolean(),
+  /** Wheels and packages are on too (flag catalog_wheels). */
+  wheels: z.boolean(),
+  /** The catalog is LUGSY's sample, not a provider's: the site says so. */
+  catalogSample: z.boolean(),
 });
 
 export const BookingOffersQuery = z.object({
@@ -131,6 +137,98 @@ export const PricedOffer = z.object({
 
 export const BookingOffers = z.object({ size: TireSize, count: z.number().int(), currency: CurrencyCode, items: z.array(PricedOffer) });
 
+// The vehicle catalog (ADR 0035) ---------------------------------------------
+
+/** Pick a vehicle one level at a time: no filters gives years; a year gives makes; then models; then trims. */
+export const BookingVehiclesQuery = z.object({
+  year: z.coerce.number().int().min(1950).max(2100).optional(),
+  make: text(60).optional(),
+  model: text(80).optional(),
+});
+
+export const BookingVehicles = z.object({
+  level: z.enum(['year', 'make', 'model', 'trim']),
+  /** At the trim level each option carries the catalog vehicle to look up. */
+  options: z.array(z.object({ value: z.string(), label: z.string(), vehicleId: id.optional() })),
+});
+
+const PricedLines = {
+  lines: z.array(QuoteLineView.omit({ tireProductId: true })),
+  subtotalCents: cents,
+  taxCents: cents,
+  totalCents: cents,
+};
+
+export const CatalogTireView = z.object({
+  productId: id,
+  brand: z.string(),
+  model: z.string(),
+  size: TireSize,
+  season: TireSeason,
+  loadIndex: z.number().int().nullable(),
+  speedRating: z.string().nullable(),
+  utqg: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+  /** A brand the company recommends (its featured brands). Shown first. */
+  featured: z.boolean(),
+  unitPriceCents: cents,
+});
+
+export const PricedCatalogTire = CatalogTireView.extend(PricedLines);
+
+export const CatalogWheelView = z.object({
+  productId: id,
+  brand: z.string(),
+  model: z.string(),
+  finish: z.string(),
+  diameterIn: z.number(),
+  widthIn: z.number(),
+  offsetMm: z.number().int(),
+  /** The wheel's bore is wider than the hub: fitted with hub-centric rings (included in the wheel fitting). */
+  hubRings: z.boolean(),
+  imageUrl: z.string().nullable(),
+  featured: z.boolean(),
+  unitPriceCents: cents,
+});
+
+/** Wheels on their own: the customer's tires move onto them. */
+export const PricedCatalogWheel = CatalogWheelView.extend(PricedLines);
+
+/** New wheels with new tires, the tire size chosen to keep the factory overall diameter. */
+export const PricedPackage = z.object({
+  wheel: CatalogWheelView,
+  tire: CatalogTireView,
+  /** Overall diameter against the factory tire, in percent (1.5 = 1.5% taller). */
+  diameterChangePercent: z.number(),
+  ...PricedLines,
+});
+
+export const BookingVehicleCatalogQuery = z.object({
+  count: z.coerce.number().int().min(1).max(6).default(4),
+});
+
+export const BookingVehicleCatalog = z.object({
+  vehicle: z.object({
+    id,
+    year: z.number().int(),
+    make: z.string(),
+    model: z.string(),
+    trim: z.string(),
+    boltPattern: z.string(),
+    /** Front and rear sizes differ: tires are sold per axle, and no wheels or packages are offered. */
+    staggered: z.boolean(),
+  }),
+  count: z.number().int(),
+  currency: CurrencyCode,
+  /** From LUGSY's sample catalog: sample products and prices. */
+  sample: z.boolean(),
+  /** Factory sizes first, then sizes the maker also allows. Each lists the tires that fit, featured then cheapest. */
+  sizes: z.array(z.object({ position: z.enum(['both', 'front', 'rear']), size: TireSize, oe: z.boolean(), tires: z.array(PricedCatalogTire) })),
+  /** Empty unless the company sells wheels (flag catalog_wheels). */
+  wheels: z.array(PricedCatalogWheel),
+  packages: z.array(PricedPackage),
+});
+
 export const BookingWindowsQuery = z.object({
   /** The vehicle's tire size, so only vans that carry that wheel size count. */
   size: TireSize.optional(),
@@ -148,12 +246,16 @@ export const BookingWindows = z.object({
 export const OnlineBookingStatus = z.enum(['awaiting_card', 'confirmed', 'expired', 'failed']);
 
 export const CreateOnlineBookingRequest = z.object({
-  offerId: id,
+  /** One of the company's own tire offers. Send this or catalogTire. */
+  offerId: id.optional(),
+  /** A catalog tire for a catalog vehicle, priced by the company's catalog rules (ADR 0035). */
+  catalogTire: z.object({ productId: id, vehicleId: id }).optional(),
   tireCount: z.number().int().min(1).max(6),
   vehicle: z.object({
     year: z.number().int().min(1950).max(2100).optional(),
     make: text(60),
     model: text(60),
+    trim: text(80).optional(),
     tireSize: TireSize,
   }),
   location: z.object({
@@ -173,7 +275,7 @@ export const CreateOnlineBookingRequest = z.object({
   marketingOk: z.boolean().default(false),
   /** The total the customer was shown. If prices changed since, the booking is refused, not repriced. */
   quotedTotalCents: cents,
-});
+}).refine((b) => (b.offerId === undefined) !== (b.catalogTire === undefined), { message: 'Send either offerId or catalogTire', path: ['offerId'] });
 
 export const OnlineBooking = z.object({
   id,
@@ -297,6 +399,32 @@ export const listBookingOffers = defineEndpoint({
   response: { status: 200, body: BookingOffers },
 });
 
+export const listBookingVehicles = defineEndpoint({
+  operationId: 'listBookingVehicles',
+  method: 'GET',
+  path: '/v1/public/booking/{slug}/vehicles',
+  summary: 'Pick a vehicle: years, then makes, models and trims',
+  tags: ['public-booking'],
+  permission: 'public',
+  feature: null,
+  sideEffects: false,
+  request: { params: slugParams, query: BookingVehiclesQuery },
+  response: { status: 200, body: BookingVehicles },
+});
+
+export const getBookingVehicleCatalog = defineEndpoint({
+  operationId: 'getBookingVehicleCatalog',
+  method: 'GET',
+  path: '/v1/public/booking/{slug}/vehicles/{vehicleId}/catalog',
+  summary: 'The tires (and wheels and packages, where sold) that fit a vehicle, each priced in full',
+  tags: ['public-booking'],
+  permission: 'public',
+  feature: null,
+  sideEffects: false,
+  request: { params: z.object({ slug: BookingSlug, vehicleId: id }), query: BookingVehicleCatalogQuery },
+  response: { status: 200, body: BookingVehicleCatalog },
+});
+
 export const listBookingWindows = defineEndpoint({
   operationId: 'listBookingWindows',
   method: 'GET',
@@ -356,6 +484,13 @@ export type BookingSite = z.infer<typeof BookingSite>;
 export type PricedOffer = z.infer<typeof PricedOffer>;
 export type OnlineBooking = z.infer<typeof OnlineBooking>;
 export type BookingOffers = z.infer<typeof BookingOffers>;
+export type BookingVehicles = z.infer<typeof BookingVehicles>;
+export type BookingVehicleCatalog = z.infer<typeof BookingVehicleCatalog>;
+export type PricedCatalogTire = z.infer<typeof PricedCatalogTire>;
+export type PricedCatalogWheel = z.infer<typeof PricedCatalogWheel>;
+export type PricedPackage = z.infer<typeof PricedPackage>;
+export type CatalogTireView = z.infer<typeof CatalogTireView>;
+export type CatalogWheelView = z.infer<typeof CatalogWheelView>;
 export type CreatedOnlineBooking = z.infer<typeof CreatedOnlineBooking>;
 
 export const GeocodeQuery = z.object({

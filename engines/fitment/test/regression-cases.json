@@ -1,0 +1,122 @@
+{
+  "tires": [
+    { "id": "t-235-45-18", "size": "235/45R18", "loadIndex": 94 },
+    { "id": "t-235-45-18b", "size": "P235/45ZR18", "loadIndex": 98 },
+    { "id": "t-225-45-18-light", "size": "225/45R18", "loadIndex": 91 },
+    { "id": "t-235-40-19", "size": "235/40R19", "loadIndex": 96 },
+    { "id": "t-245-40-19", "size": "245/40R19", "loadIndex": 98 },
+    { "id": "t-245-35-20", "size": "245/35R20", "loadIndex": 95 },
+    { "id": "t-205-65-16", "size": "205/65R16", "loadIndex": 95 },
+    { "id": "t-275-60-20", "size": "275/60R20", "loadIndex": 116 },
+    { "id": "t-275-55-20", "size": "275/55R20", "loadIndex": 113 },
+    { "id": "t-265-70-17", "size": "265/70R17", "loadIndex": 115 },
+    { "id": "t-lt285-70-17", "size": "LT285/70R17", "loadIndex": 121 },
+    { "id": "t-33-flot", "size": "33x12.50R17LT", "loadIndex": 120 }
+  ],
+  "wheels": [
+    { "id": "w-18x8-114-p40-rings", "diameterIn": 18, "widthIn": 8, "boltPatterns": ["5x114.3"], "offsetMm": 40, "centerBoreMm": 73.1 },
+    { "id": "w-18x8-112", "diameterIn": 18, "widthIn": 8, "boltPatterns": ["5x112"], "offsetMm": 40, "centerBoreMm": 66.6 },
+    { "id": "w-19x85-114-p45", "diameterIn": 19, "widthIn": 8.5, "boltPatterns": ["5x114.3", "5x120"], "offsetMm": 45, "centerBoreMm": 60.1 },
+    { "id": "w-20x9-114", "diameterIn": 20, "widthIn": 9, "boltPatterns": ["5x114.3"], "offsetMm": 35, "centerBoreMm": 73.1 },
+    { "id": "w-18x8-114-p20", "diameterIn": 18, "widthIn": 8, "boltPatterns": ["5x114.3"], "offsetMm": 20, "centerBoreMm": 73.1 },
+    { "id": "w-18x8-114-bore56", "diameterIn": 18, "widthIn": 8, "boltPatterns": ["5x114.3"], "offsetMm": 40, "centerBoreMm": 56.1 },
+    { "id": "w-18x10-114", "diameterIn": 18, "widthIn": 10, "boltPatterns": ["5x114.3"], "offsetMm": 40, "centerBoreMm": 73.1 },
+    { "id": "w-20x9-135-p18", "diameterIn": 20, "widthIn": 9, "boltPatterns": ["6x135"], "offsetMm": 18, "centerBoreMm": 87.1 },
+    { "id": "w-17x8-135-p25", "diameterIn": 17, "widthIn": 8, "boltPatterns": ["6x135"], "offsetMm": 25, "centerBoreMm": 87.1 }
+  ],
+  "cases": [
+    {
+      "name": "Sedan on 18s: hub rings, bolt pattern, bore, diameter, width and offset all decide",
+      "vehicle": {
+        "boltPattern": "5x114.3", "centerBoreMm": 60.1,
+        "sizes": [
+          { "position": "both", "size": "235/45R18", "oe": true, "loadIndex": 94 },
+          { "position": "both", "size": "235/40R19", "oe": false, "loadIndex": 96 }
+        ],
+        "wheelDiameterMin": 17, "wheelDiameterMax": 19, "wheelWidthMin": 7, "wheelWidthMax": 9, "offsetMinMm": 35, "offsetMaxMm": 50
+      },
+      "expected": {
+        "tires": [
+          { "position": "both", "size": "235/45R18", "oe": true, "tireIds": ["t-235-45-18", "t-235-45-18b"] },
+          { "position": "both", "size": "235/40R19", "oe": false, "tireIds": ["t-235-40-19"] }
+        ],
+        "wheelChecks": {
+          "w-18x8-114-p40-rings": { "fits": true, "hubRings": true },
+          "w-18x8-112": { "fits": false, "reason": "bolt_pattern" },
+          "w-19x85-114-p45": { "fits": true, "hubRings": false },
+          "w-20x9-114": { "fits": false, "reason": "diameter_out_of_range" },
+          "w-18x8-114-p20": { "fits": false, "reason": "offset_out_of_range" },
+          "w-18x8-114-bore56": { "fits": false, "reason": "center_bore_too_small" },
+          "w-18x10-114": { "fits": false, "reason": "width_out_of_range" },
+          "w-20x9-135-p18": { "fits": false, "reason": "bolt_pattern" },
+          "w-17x8-135-p25": { "fits": false, "reason": "bolt_pattern" }
+        },
+        "packages": [
+          { "wheelId": "w-18x8-114-p40-rings", "hubRings": true, "size": "235/45R18", "diameterChange": 0, "tireIds": ["t-235-45-18", "t-235-45-18b"] },
+          { "wheelId": "w-19x85-114-p45", "hubRings": false, "size": "245/40R19", "diameterChange": 0.0148, "tireIds": ["t-245-40-19"] }
+        ]
+      }
+    },
+    {
+      "name": "Full-size pickup: 6x135, a plus-size 20 inch package keeps the diameter",
+      "vehicle": {
+        "boltPattern": "6x135", "centerBoreMm": 87.1,
+        "sizes": [
+          { "position": "both", "size": "265/70R17", "oe": true, "loadIndex": 113 },
+          { "position": "both", "size": "275/60R20", "oe": false, "loadIndex": 114 }
+        ],
+        "wheelDiameterMin": 17, "wheelDiameterMax": 22, "wheelWidthMin": 7.5, "wheelWidthMax": 10, "offsetMinMm": 0, "offsetMaxMm": 44
+      },
+      "expected": {
+        "tires": [
+          { "position": "both", "size": "265/70R17", "oe": true, "tireIds": ["t-265-70-17"] },
+          { "position": "both", "size": "275/60R20", "oe": false, "tireIds": ["t-275-60-20"] }
+        ],
+        "wheelChecks": {
+          "w-20x9-135-p18": { "fits": true, "hubRings": false },
+          "w-17x8-135-p25": { "fits": true, "hubRings": false },
+          "w-18x8-114-p40-rings": { "fits": false, "reason": "bolt_pattern" }
+        },
+        "packages": [
+          { "wheelId": "w-17x8-135-p25", "hubRings": false, "size": "265/70R17", "diameterChange": 0, "tireIds": ["t-265-70-17"] },
+          { "wheelId": "w-20x9-135-p18", "hubRings": false, "size": "275/55R20", "diameterChange": 0.0096, "tireIds": ["t-275-55-20"] }
+        ]
+      }
+    },
+    {
+      "name": "Staggered sports car: tires by axle, no wheels or packages in v1",
+      "vehicle": {
+        "boltPattern": "5x114.3", "centerBoreMm": 64.1,
+        "sizes": [
+          { "position": "front", "size": "235/40R19", "oe": true },
+          { "position": "rear", "size": "245/35R20", "oe": true }
+        ]
+      },
+      "expected": {
+        "tires": [
+          { "position": "front", "size": "235/40R19", "oe": true, "tireIds": ["t-235-40-19"] },
+          { "position": "rear", "size": "245/35R20", "oe": true, "tireIds": ["t-245-35-20"] }
+        ],
+        "wheelChecks": {
+          "w-19x85-114-p45": { "fits": false, "reason": "staggered_vehicle" }
+        },
+        "packages": []
+      }
+    },
+    {
+      "name": "Off-road SUV on LT tires: light-load passenger sizes never join an LT package",
+      "vehicle": {
+        "boltPattern": "6x135", "centerBoreMm": 87.1,
+        "sizes": [ { "position": "both", "size": "LT285/70R17", "oe": true, "loadIndex": 121 } ],
+        "wheelDiameterMin": 17, "wheelDiameterMax": 20
+      },
+      "expected": {
+        "tires": [ { "position": "both", "size": "LT285/70R17", "oe": true, "tireIds": ["t-lt285-70-17"] } ],
+        "wheelChecks": { "w-17x8-135-p25": { "fits": true, "hubRings": false } },
+        "packages": [
+          { "wheelId": "w-17x8-135-p25", "hubRings": false, "size": "LT285/70R17", "diameterChange": 0, "tireIds": ["t-lt285-70-17"] }
+        ]
+      }
+    }
+  ]
+}

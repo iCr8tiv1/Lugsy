@@ -30,7 +30,7 @@ apps/       api (Hono), workers, field (technician app), web (tracking and booki
 modules/    core booking catalog quote jobs dispatch supply money messages intel
             src/public.ts (only import surface) · src/domain · src/app · src/infra · migrations · test
 engines/    quote dispatch fitment — pure logic
-adapters/   identity payments distributors storage messaging maps (now) · fitment-data queue ai (later)
+adapters/   identity payments distributors storage messaging maps fitment-data (now) · queue ai (later)
 packages/   contracts (Zod → OpenAPI, events) · sdk · db (migrations, SQL tests) · observability · field-client · config
 docs/adr/   one file per decision
 ```

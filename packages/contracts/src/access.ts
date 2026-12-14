@@ -66,6 +66,10 @@ export const FLAGS = [
   'booking_site',
   /** Rule-based suggestions for the office: jobs at risk of running late, tires to reorder. */
   'intel_suggestions',
+  /** The booking site picks the vehicle (year, make, model, trim) and shows the tires that fit (ADR 0035). */
+  'catalog_vehicle_search',
+  /** Wheels and wheel-and-tire packages in the vehicle catalog (ADR 0035). */
+  'catalog_wheels',
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 

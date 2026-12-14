@@ -212,11 +212,20 @@ async function customerIsActive(tx: Tx, customerId: string): Promise<boolean> {
   return rows.length === 1;
 }
 
-export async function addVehicle(tx: Tx, customerId: string, input: z.output<typeof AddVehicleRequest>): Promise<Vehicle | null> {
+/**
+ * Adds a vehicle. `fitment` names the catalog vehicle it was picked from (source and the source's own id,
+ * ADR 0035), so the same spec can be looked up later whatever the catalog's row ids become.
+ */
+export async function addVehicle(
+  tx: Tx,
+  customerId: string,
+  input: z.output<typeof AddVehicleRequest>,
+  opts: { fitment?: { source: string; ref: string } | undefined } = {},
+): Promise<Vehicle | null> {
   if (!(await customerIsActive(tx, customerId))) return null;
   const { rows } = await tx.query<VehicleRow>(
-    `insert into booking.vehicles (org_id, customer_id, year, make, model, trim, vin, plate, plate_region, front_tire_size, rear_tire_size)
-     values ((select core.current_org_id()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `insert into booking.vehicles (org_id, customer_id, year, make, model, trim, vin, plate, plate_region, front_tire_size, rear_tire_size, fitment_provider, fitment_id)
+     values ((select core.current_org_id()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      returning ${VEHICLE_COLUMNS}`,
     [
       customerId,
@@ -229,6 +238,8 @@ export async function addVehicle(tx: Tx, customerId: string, input: z.output<typ
       input.plateRegion?.toUpperCase() ?? null,
       input.frontTireSize ?? null,
       input.rearTireSize && input.rearTireSize !== input.frontTireSize ? input.rearTireSize : null,
+      opts.fitment?.source ?? null,
+      opts.fitment?.ref ?? null,
     ],
   );
   const vehicle = toVehicle(first(rows));

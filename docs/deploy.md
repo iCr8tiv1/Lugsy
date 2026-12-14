@@ -134,6 +134,7 @@ service checks storage and logs `[storage] s3 storage reachable` or the reason i
 | `STAFF_APP_URL`     | the technician app's address, where invited staff accept |
 | `MESSAGING_EMAIL_PROVIDER` | `test` in staging (records, sends nothing) until a LUGSY domain is verified with Resend; then `resend` with `RESEND_API_KEY` (*secret*) and `MESSAGING_EMAIL_FROM` (e.g. `notify@<domain>`). Production refuses `test` |
 | `MESSAGING_SMS_PROVIDER` | `test` in staging, `off` in production until a real SMS provider is added |
+| `FITMENT_PROVIDER` | the vehicle and tire catalog (ADR 0035). Unset: `sample` in staging, `none` in production; production refuses `sample`. The sync runs at start and every `CATALOG_SYNC_HOURS` (24) |
 
 `PORT` is set by Railway and turns on the health server. Optional tuning: `DB_POOL_MAX` (5),
 `PING_RETENTION_DAYS` (30, how long technicians' GPS trail is kept), `HEALTH_MAX_RELAY_AGE_SECONDS` (120), and the loop intervals in
@@ -169,7 +170,10 @@ update core.feature_flags set deny_orgs = array_append(deny_orgs, '<org id>') wh
 ```
 
 Flags: `console` (the office console), `booking_site` (the booking website; the booking API works
-regardless), `intel_suggestions` (suggestions on Today's board and their endpoints).
+regardless), `intel_suggestions` (suggestions on Today's board and their endpoints),
+`catalog_vehicle_search` (the booking site looks tires up by vehicle; also needs catalog prices in the
+company's published price list, set under Prices → Vehicle catalog), `catalog_wheels` (wheels and packages
+in the vehicle catalog; leave off until wheel orders run through jobs and supply, ADR 0035).
 
 ### Web apps: technician app (`apps/field`, ADR 0027), tracking page and booking site (`apps/web`, ADR 0028, 0029), console (`apps/console`, ADR 0029)
 

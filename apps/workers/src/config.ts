@@ -44,6 +44,9 @@ export const WorkerConfig = z
     /** Offers the in-memory test distributor outside production (never in production). */
     ENABLE_TEST_DISTRIBUTOR: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
     /** How often to check tire orders against their deadlines. */
+    // The vehicle and tire catalog (ADR 0035). Unset: the sample outside production, none in production.
+    FITMENT_PROVIDER: z.enum(['sample', 'none']).optional(),
+    CATALOG_SYNC_HOURS: z.coerce.number().int().min(1).max(168).default(24),
     DEADLINE_CHECK_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
     /** Must match the API: refunds go to the same processor that took the payment. */
     PAYMENTS_PROVIDER: z.enum(['stripe', 'test']).default('test'),
