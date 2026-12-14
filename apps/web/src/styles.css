@@ -146,3 +146,16 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .size-tab.on .size-tab-k { color: var(--blue-ink); }
 .hint { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
 .badge-rec { display: inline-block; margin-left: 8px; vertical-align: 2px; padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 11px; font-weight: 700; }
+
+/* Product pictures: a provider's photo or a drawing (ADR 0035) */
+.product-photo, .product-art { flex: 0 0 auto; display: block; border-radius: var(--r-2); background: var(--surface-2); }
+.product-photo { object-fit: contain; }
+.option .product-art, .option .product-photo { margin: -2px 0; align-self: center; }
+.picked { display: flex; gap: 16px; align-items: center; margin-top: 14px; padding: 14px; border-radius: var(--r-3); background: var(--surface-2); animation: rise var(--t-med) var(--ease); }
+.picked-name { margin: 0 0 6px; font: 700 16px var(--font-display); }
+.specs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; }
+.specs div { display: contents; }
+.specs dt { color: var(--ink-2); white-space: nowrap; }
+.specs dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.option { gap: 10px; }
+@media (max-width: 360px) { .picked { flex-direction: column; align-items: flex-start; } }

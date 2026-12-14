@@ -66,6 +66,18 @@ Providers looked at (December 2026):
 7. **Wheels behind `catalog_wheels`.** The API already returns priced wheels and packages, but they stay off
    until step 23 carries wheel lines through quotes, jobs, supply orders and the install checklist.
 
+8. **Product pictures.** A product's photo comes from its catalog source.
+   - The sync keeps only https addresses and drops anything else without failing.
+   - Sites show the photo lazily, with no referrer.
+   - With no photo, or a photo that fails to load, the site draws the product from its own facts:
+     - a tire's tread by season;
+     - a wheel's finish colours, spoke style (stable per model) and the vehicle's lug count.
+   - Drawings are labelled as illustrations for screen readers and never imitate a brand's design.
+   - The sample catalog has no photos: its tires are real lines whose photos belong to their makers, and its
+     wheels are made up.
+   - Photos are linked, not copied. Whether a provider's photos are copied into LUGSY's own storage is
+     decided by its terms when it is signed up.
+
 ## Consequences
 
 - Picking a provider is a configuration change plus one adapter file. Nothing else changes.

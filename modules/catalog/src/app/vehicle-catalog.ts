@@ -67,6 +67,9 @@ export interface ImportWheel {
   imageUrl: string | null;
 }
 
+/** A provider photo is kept only at an https address; anything else is dropped (the site draws the product instead). */
+const secureImage = (url: string | null): string | null => (url && /^https:\/\/[^\s]+$/.test(url) && url.length <= 2000 ? url : null);
+
 export interface SyncResult {
   vehicles: number;
   tires: number;
@@ -134,7 +137,7 @@ export async function syncCatalog(tx: Tx, source: CatalogImportSource): Promise<
       return {
         ref: t.ref, brand: t.brand, model: t.model, size: d?.size ?? normalizeSize(t.size), width: d && !/X/.test(d.size) ? d.sectionMm : null,
         aspect: d && !/X/.test(d.size) ? d.aspect : null, rim: d?.rimIn ?? null, li: t.loadIndex, sr: t.speedRating, season: t.season,
-        rf: t.runFlat, utqg: t.utqg, list: t.listCents, cur: t.currency, img: t.imageUrl,
+        rf: t.runFlat, utqg: t.utqg, list: t.listCents, cur: t.currency, img: secureImage(t.imageUrl),
       };
     });
     await tx.query(
@@ -157,7 +160,7 @@ export async function syncCatalog(tx: Tx, source: CatalogImportSource): Promise<
     if (page.length === 0) continue;
     const rows = page.map((w) => ({
       ref: w.ref, brand: w.brand, model: w.model, finish: w.finish, dia: w.diameterIn, width: w.widthIn, pats: w.boltPatterns, off: w.offsetMm,
-      bore: w.centerBoreMm, load: w.loadRatingKg, list: w.listCents, cur: w.currency, img: w.imageUrl,
+      bore: w.centerBoreMm, load: w.loadRatingKg, list: w.listCents, cur: w.currency, img: secureImage(w.imageUrl),
     }));
     await tx.query(
       `insert into catalog.wheel_products (source, source_ref, brand, model, finish, diameter_in, width_in, bolt_patterns, offset_mm, center_bore_mm,

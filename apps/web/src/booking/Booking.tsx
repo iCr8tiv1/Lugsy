@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import type { BookingOffers, BookingSite, BookingVehicleCatalog, BookingVehicles, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, PricedCatalogTire, PricedOffer } from '@lugsy/contracts';
 import { hasCardForm, mountCardForm, type CardForm, type CardFormSetup } from '@lugsy/payments-adapter/browser';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
+import { TireImage } from './ProductArt';
 import {
   STEPS,
   countdown,
@@ -43,6 +44,10 @@ interface Choice {
   season: string;
   /** Load index and speed rating, like 102H, where known. */
   spec: string | null;
+  /** Treadwear, traction and temperature grades, like 700 A B, where known. */
+  utqg: string | null;
+  /** The catalog's photo; null shows a drawing instead. */
+  imageUrl: string | null;
   featured: boolean;
   unitPriceCents: number;
   lines: Offer['lines'];
@@ -51,7 +56,7 @@ interface Choice {
   totalCents: number;
   pick: { offerId: string } | { catalogTire: { productId: string; vehicleId: string } };
 }
-const fromOffer = (o: Offer): Choice => ({ ...o, key: o.offerId, spec: null, featured: false, pick: { offerId: o.offerId } });
+const fromOffer = (o: Offer): Choice => ({ ...o, key: o.offerId, spec: null, utqg: null, imageUrl: null, featured: false, pick: { offerId: o.offerId } });
 const fromCatalog = (t: PricedCatalogTire, vehicleId: string): Choice => ({
   ...t,
   key: t.productId,
@@ -576,6 +581,7 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
               <div className="options" role="radiogroup" aria-label="Tires">
                 {choices.map((o) => (
                   <button key={o.key} type="button" role="radio" aria-checked={offer?.key === o.key} className={`option${offer?.key === o.key ? ' on' : ''}`} onClick={() => setOffer(o)}>
+                    <TireImage imageUrl={o.imageUrl} season={o.season} label={`${o.brand} ${o.model}`} size={44} />
                     <span className="opt-main">
                       <span className="opt-title">{o.brand} {o.model}{o.featured && <span className="badge-rec">Recommended</span>}</span>
                       <span className="opt-sub">{[SEASON[o.season] ?? o.season, o.spec, `${money(o.unitPriceCents, s.currency)} a tire`].filter(Boolean).join(' · ')}</span>
@@ -583,6 +589,20 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
                     <span className="opt-price">{money(o.totalCents, s.currency)}<small>total</small></span>
                   </button>
                 ))}
+              </div>
+            )}
+            {offer && (
+              <div className="picked" aria-live="polite">
+                <TireImage imageUrl={offer.imageUrl} season={offer.season} label={`${offer.brand} ${offer.model}`} size={92} />
+                <div>
+                  <p className="picked-name">{offer.brand} {offer.model}</p>
+                  <dl className="specs">
+                    <div><dt>Size</dt><dd>{offer.size}</dd></div>
+                    <div><dt>Season</dt><dd>{SEASON[offer.season] ?? offer.season}</dd></div>
+                    {offer.spec && <div><dt>Load and speed</dt><dd>{offer.spec}</dd></div>}
+                    {offer.utqg && <div><dt>Treadwear grade</dt><dd>{offer.utqg}</dd></div>}
+                  </dl>
+                </div>
               </div>
             )}
             {offer && <Breakdown offer={offer} currency={s.currency} />}

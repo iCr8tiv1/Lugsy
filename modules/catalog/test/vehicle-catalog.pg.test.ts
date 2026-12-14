@@ -52,8 +52,8 @@ const tire = (ref: string, size: string, loadIndex: number, listCents: number, b
   ref, brand, model: 'Touring', size, season: 'all_season', loadIndex, speedRating: 'V', utqg: '600 A A', runFlat: false, listCents, currency: 'USD', imageUrl: null,
 });
 const TIRES: ImportTire[] = [
-  tire('t1', 'P235/45ZR18', 98, 15999),
-  tire('t2', '235/45R18', 94, 12999, 'Roadmark'),
+  { ...tire('t1', 'P235/45ZR18', 98, 15999), imageUrl: 'https://img.example.test/t1.jpg' },
+  { ...tire('t2', '235/45R18', 94, 12999, 'Roadmark'), imageUrl: 'http://insecure.example.test/t2.jpg' },
   tire('t3', '225/45R18', 91, 9999), // below the factory load index: never offered for 235/45R18 (and a different size anyway)
   tire('t4', '235/40R19', 96, 17999),
   tire('t5', '245/40R19', 98, 18999),
@@ -85,6 +85,9 @@ describe('the catalog sync', () => {
     expect(r).toEqual({ vehicles: 3, tires: 6, wheels: 3, retired: 0 });
     const t = (await owner.query("select size, width_mm, aspect, rim_in, list_cents, active from catalog.tire_products where source = 'unit_test' and source_ref = 't1'")).rows[0];
     expect(t).toMatchObject({ size: '235/45R18', width_mm: 235, aspect: 45, rim_in: '18.0', list_cents: '15999', active: true });
+    // A provider photo is kept only at an https address; anything else is dropped, never failing the sync.
+    const photos = (await owner.query("select source_ref, image_url from catalog.tire_products where source = 'unit_test' and source_ref in ('t1', 't2') order by source_ref")).rows;
+    expect(photos).toEqual([{ source_ref: 't1', image_url: 'https://img.example.test/t1.jpg' }, { source_ref: 't2', image_url: null }]);
     expect(await workers.sweep((tx) => catalogSyncDue(tx, 'unit_test', 24))).toBe(false);
   });
 
