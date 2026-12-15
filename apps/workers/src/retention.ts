@@ -3,6 +3,8 @@ import { expireAbandonedBookings, orgsWithAbandonedBookings } from '@lugsy/booki
 import { maintainPingPartitions, orgsWithUpcomingShifts, planTomorrowIfDue } from '@lugsy/dispatch';
 import { flagLateOrders, orgsWithLateOrders } from '@lugsy/supply';
 import { refreshSuggestions } from '@lugsy/intel';
+import { catalogSyncDue, syncCatalog, type CatalogImportSource, type SyncResult } from '@lugsy/catalog';
+import { tracer } from './telemetry';
 import { orgsWithFlag, type WorkerDb } from '@lugsy/core';
 
 /**
@@ -71,4 +73,21 @@ export async function sweepSuggestions(db: WorkerDb, now: () => Date = () => new
     }
   }
   return total;
+}
+
+/**
+ * Brings the vehicle and tire catalog up to date from its source when it is due (ADR 0035). One
+ * transaction as the system role; one worker at a time. Null when it was not due or another worker is on it.
+ */
+export async function syncCatalogIfDue(db: WorkerDb, source: CatalogImportSource, everyHours: number): Promise<SyncResult | null> {
+  return tracer.startActiveSpan('catalog.sync', async (span) => {
+    try {
+      span.setAttribute('catalog.source', source.code);
+      const result = await db.sweep(async (tx) => ((await catalogSyncDue(tx, source.code, everyHours)) ? syncCatalog(tx, source) : null));
+      span.setAttribute('catalog.synced', result !== null);
+      return result;
+    } finally {
+      span.end();
+    }
+  });
 }

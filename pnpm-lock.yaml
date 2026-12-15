@@ -48,6 +48,12 @@ importers:
         specifier: ^22.10.2
         version: 22.20.8
 
+  adapters/fitment-data:
+    devDependencies:
+      '@lugsy/fitment-engine':
+        specifier: workspace:*
+        version: link:../../engines/fitment
+
   adapters/identity:
     dependencies:
       jose:
@@ -151,6 +157,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@lugsy/fitment-data-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/fitment-data
+      '@lugsy/quote-engine':
+        specifier: workspace:*
+        version: link:../../engines/quote
       '@lugsy/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -181,6 +193,9 @@ importers:
       '@lugsy/identity':
         specifier: workspace:*
         version: link:../../adapters/identity
+      '@lugsy/quote-engine':
+        specifier: workspace:*
+        version: link:../../engines/quote
       '@lugsy/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -280,6 +295,9 @@ importers:
         specifier: ^19.2.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@lugsy/fitment-data-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/fitment-data
       '@types/react':
         specifier: ^19.2.0
         version: 19.3.3
@@ -310,6 +328,9 @@ importers:
       '@lugsy/distributors-adapter':
         specifier: workspace:*
         version: link:../../adapters/distributors
+      '@lugsy/fitment-data-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/fitment-data
       '@lugsy/intel':
         specifier: workspace:*
         version: link:../../modules/intel
@@ -365,6 +386,8 @@ importers:
 
   engines/dispatch: {}
 
+  engines/fitment: {}
+
   engines/quote:
     dependencies:
       zod:
@@ -401,6 +424,9 @@ importers:
       '@lugsy/core':
         specifier: workspace:*
         version: link:../core
+      '@lugsy/fitment-engine':
+        specifier: workspace:*
+        version: link:../../engines/fitment
       '@lugsy/quote-engine':
         specifier: workspace:*
         version: link:../../engines/quote

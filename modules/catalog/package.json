@@ -9,11 +9,12 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
-    "test:db": "vitest run test/rule-sets.pg.test.ts"
+    "test:db": "vitest run test/rule-sets.pg.test.ts test/vehicle-catalog.pg.test.ts"
   },
   "dependencies": {
     "@lugsy/contracts": "workspace:*",
     "@lugsy/core": "workspace:*",
+    "@lugsy/fitment-engine": "workspace:*",
     "@lugsy/quote-engine": "workspace:*",
     "zod": "^4.6.7"
   },

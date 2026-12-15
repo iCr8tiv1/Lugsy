@@ -3,6 +3,7 @@ import { getBookingPage, setBookingPage } from '@lugsy/booking';
 import { createTireOffer, listTireOffers, updateTireOffer } from '@lugsy/catalog';
 import type { ApiDeps } from '../deps';
 import { ApiError } from '../errors';
+import { bookingVehicleCatalog, bookingVehicles } from '../online-booking/catalog';
 import { bookingSite, bookingStatus, completeTestCardForBooking, confirmBooking, createBooking, locateAddress, openWindows, pricedOffers, withBookingPage } from '../online-booking/flow';
 import type { createRouter } from '../router';
 import { bookingCount } from '../telemetry';
@@ -51,6 +52,12 @@ export function onlineBookingRoutes(route: ReturnType<typeof createRouter>, deps
 
   route(endpoints.listBookingOffers, async ({ params, query }, ctx) =>
     withBookingPage(deps, params.slug, ctx.correlationId, async (tx) => ({ size: query.size, count: query.count, ...(await pricedOffers(tx, query.size, query.count)) })),
+  );
+
+  route(endpoints.listBookingVehicles, async ({ params, query }, ctx) => withBookingPage(deps, params.slug, ctx.correlationId, (tx) => bookingVehicles(tx, query)));
+
+  route(endpoints.getBookingVehicleCatalog, async ({ params, query }, ctx) =>
+    withBookingPage(deps, params.slug, ctx.correlationId, (tx) => bookingVehicleCatalog(tx, params.vehicleId, query.count)),
   );
 
   route(endpoints.listBookingWindows, async ({ params, query }, ctx) => withBookingPage(deps, params.slug, ctx.correlationId, (tx) => openWindows(tx, query)));

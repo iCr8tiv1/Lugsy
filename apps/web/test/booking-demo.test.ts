@@ -53,4 +53,29 @@ describe('the booking demo', () => {
     const again: { windows: Array<{ start: string }> } = await call('listBookingWindows', { params, query: {} });
     expect(again.windows.some((x) => x.start === w.start)).toBe(true);
   });
+  it('looks tires up by vehicle in the API’s shapes, and books a catalog tire', async () => {
+    const site: { vehicleSearch: boolean; catalogSample: boolean } = await call('getBookingSite', { params });
+    expect(site).toMatchObject({ vehicleSearch: true, catalogSample: true });
+    const years: { level: string; options: Array<{ value: string }> } = await call('listBookingVehicles', { params, query: {} });
+    expect(years.level).toBe('year');
+    const trims: { options: Array<{ value: string; vehicleId?: string }> } = await call('listBookingVehicles', { params, query: { year: 2022, make: 'Toyota', model: 'RAV4' } });
+    const vehicleId = trims.options.find((o) => o.value === 'XLE')!.vehicleId!;
+    const catalog: { sizes: Array<{ size: string; tires: Array<{ productId: string; totalCents: number; imageUrl: string | null }> }> } = await call('getBookingVehicleCatalog', { params: { ...params, vehicleId }, query: { count: 4 } });
+    expect(catalog.sizes.map((s) => s.size)).toEqual(['225/65R17', '225/60R18']);
+    const tire = catalog.sizes[0]!.tires[0]!;
+    const w: { windows: Array<{ start: string; end: string }> } = await call('listBookingWindows', { params, query: {} });
+    const booked: { status: string; totalCents: number } = await call('createOnlineBooking', {
+      params,
+      body: {
+        catalogTire: { productId: tire.productId, vehicleId },
+        tireCount: 4,
+        vehicle: { year: 2022, make: 'Toyota', model: 'RAV4', trim: 'XLE', tireSize: '225/65R17' },
+        location: { address: { line1: '1 Bay St', city: 'Tampa', region: 'FL', postalCode: '33602', country: 'US' }, lat: 27.95, lng: -82.46 },
+        window: w.windows[2]!,
+        contact: { name: 'Vee Hicle', phone: '+18135550190' },
+        quotedTotalCents: tire.totalCents,
+      },
+    });
+    expect(booked).toMatchObject({ status: 'awaiting_card', totalCents: tire.totalCents });
+  });
 });

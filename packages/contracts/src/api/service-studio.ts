@@ -46,6 +46,24 @@ export type Checklist = z.infer<typeof Checklist>;
 /** What a new price list gets unless it says otherwise (defined schema-free for browsers, ADR 0032). */
 export const STANDARD_CHECKLIST: Checklist = { steps: STANDARD_STEPS.steps.map((s) => ({ ...s })) };
 
+/**
+ * How the vehicle catalog is priced (ADR 0035): each product's list price moved by a markup, then rounded.
+ * A price list without this section sells only the company's own tire offers.
+ */
+export const CatalogPricing = z.object({
+  /** Markup on the catalog's list price for tires, in basis points: 1000 = +10%, -500 = 5% off. */
+  tireMarkupBp: z.number().int().min(-9000).max(50000),
+  /** The same for wheels. */
+  wheelMarkupBp: z.number().int().min(-9000).max(50000),
+  /** cent: as calculated; dollar: whole dollars; ninety_nine: up to the next .99. */
+  rounding: z.enum(['cent', 'dollar', 'ninety_nine']).default('ninety_nine'),
+  /** Fitting a new wheel to the hub (hub rings, lug check, torque), per wheel. */
+  wheelInstallCentsPerWheel: cents,
+  /** Brands shown first and marked as recommended. */
+  featuredBrands: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+});
+export type CatalogPricing = z.infer<typeof CatalogPricing>;
+
 /** A pricing rule set as Service Studio edits it. Published versions are frozen in catalog.rule_versions. */
 export const RuleSet = z.object({
   currency: CurrencyCode,
@@ -63,6 +81,8 @@ export const RuleSet = z.object({
    * before checklists existed) asks for nothing; an empty list asks for nothing on purpose.
    */
   checklist: Checklist.optional(),
+  /** Catalog pricing; absent on versions saved before the catalog, and on lists that sell only their own offers. */
+  catalog: CatalogPricing.optional(),
 });
 export type RuleSet = z.infer<typeof RuleSet>;
 
@@ -76,7 +96,7 @@ export const SampleJob = z.object({
 });
 
 export const QuoteLine = z.object({
-  kind: z.enum(['tire', 'service', 'fee', 'tax']),
+  kind: z.enum(['tire', 'wheel', 'service', 'fee', 'tax']),
   code: z.string(),
   quantity: z.number(),
   unitCents: z.number().int(),

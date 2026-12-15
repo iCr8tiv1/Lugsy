@@ -133,3 +133,29 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 /* The tire drawing on the size step: dark rubber in light mode, lifted a shade in dark mode */
 :root { --tire: #112842; }
 :root[data-theme='dark'] { --tire: #2c4366; }
+
+/* Vehicle search (ADR 0035): four pickers in a 2×2 grid, size tabs, the recommended mark */
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.pick .field { margin-top: 14px; }
+.pick select:disabled { color: var(--ink-3); background: var(--surface-2); cursor: not-allowed; }
+.size-tabs { display: flex; gap: 8px; margin-top: 16px; overflow-x: auto; scrollbar-width: none; }
+.size-tab { flex: 1 0 auto; min-height: 58px; display: grid; gap: 2px; align-content: center; text-align: left; padding: 8px 14px; border-radius: var(--r-2); border: 1.5px solid var(--line-2); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.size-tab-k { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.size-tab-v { font: 700 16px var(--font-display); font-variant-numeric: tabular-nums; }
+.size-tab.on { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 0 0 1px var(--blue); }
+.size-tab.on .size-tab-k { color: var(--blue-ink); }
+.hint { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
+.badge-rec { display: inline-block; margin-left: 8px; vertical-align: 2px; padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 11px; font-weight: 700; }
+
+/* Product pictures: a provider's photo or a drawing (ADR 0035) */
+.product-photo, .product-art { flex: 0 0 auto; display: block; border-radius: var(--r-2); background: var(--surface-2); }
+.product-photo { object-fit: contain; }
+.option .product-art, .option .product-photo { margin: -2px 0; align-self: center; }
+.picked { display: flex; gap: 16px; align-items: center; margin-top: 14px; padding: 14px; border-radius: var(--r-3); background: var(--surface-2); animation: rise var(--t-med) var(--ease); }
+.picked-name { margin: 0 0 6px; font: 700 16px var(--font-display); }
+.specs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; }
+.specs div { display: contents; }
+.specs dt { color: var(--ink-2); white-space: nowrap; }
+.specs dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.option { gap: 10px; }
+@media (max-width: 360px) { .picked { flex-direction: column; align-items: flex-start; } }

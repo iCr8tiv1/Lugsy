@@ -9,11 +9,12 @@ import { distributorsFrom } from '@lugsy/distributors-adapter';
 import { paymentsProviderFrom } from '@lugsy/payments-adapter';
 import { probeStorage, storageFrom } from '@lugsy/storage-adapter';
 import { messagingFrom } from '@lugsy/messaging-adapter';
+import { fitmentCatalogFrom } from '@lugsy/fitment-data-adapter';
 import { buildConsumers } from './consumers';
-import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning, sweepSuggestions } from './retention';
+import { sweepAbandonedBookings, sweepLateOrders, sweepPingPartitions, sweepPlanning, sweepSuggestions, syncCatalogIfDue } from './retention';
 import { runLoop } from './loop';
 import { relayOnce } from './relay';
-import { lateOrders, plansBuilt, purged, suggestionsCount } from './telemetry';
+import { catalogSynced, lateOrders, plansBuilt, purged, suggestionsCount } from './telemetry';
 import { startHealthServer, workerHealth } from './health';
 
 // A bad setting stops start-up with one readable line listing every problem, not a stack trace.
@@ -30,6 +31,8 @@ const storage = storageFrom(config);
 const storageCheck = await probeStorage(storage);
 if (storageCheck.ok) log.info(`[storage] ${config.STORAGE_PROVIDER} storage reachable`);
 else console.error(`[storage] ${config.STORAGE_PROVIDER} storage check failed: ${storageCheck.detail}. Erasing photos will fail until it is fixed.`);
+const catalogSource = fitmentCatalogFrom(config);
+log.info(`[catalog] ${catalogSource ? `${catalogSource.name} (${catalogSource.kind})` : 'none'}`);
 const messaging = messagingFrom(config);
 log.info(`[messages] email: ${config.MESSAGING_EMAIL_PROVIDER}, sms: ${config.MESSAGING_SMS_PROVIDER}`);
 const consumers = buildConsumers({
@@ -115,6 +118,23 @@ const deadlinesLoop = runLoop(
   stop.signal,
 );
 
+// The vehicle and tire catalog: checked hourly, synced when its source is due (ADR 0035).
+const catalogLoop = catalogSource
+  ? runLoop(
+      'catalog',
+      async () => {
+        const r = await syncCatalogIfDue(db, catalogSource, config.CATALOG_SYNC_HOURS);
+        if (r) {
+          for (const kind of ['vehicles', 'tires', 'wheels', 'retired'] as const) catalogSynced.add(r[kind], { kind, source: catalogSource.code });
+          log.info(`[catalog] synced ${catalogSource.code}: ${r.vehicles} vehicles, ${r.tires} tires, ${r.wheels} wheels, ${r.retired} switched off`);
+        }
+        return { busy: false };
+      },
+      60 * 60_000,
+      stop.signal,
+    )
+  : Promise.resolve();
+
 const watch = runLoop(
   'monitor',
   async () => {
@@ -134,7 +154,7 @@ log.info(
 const shutdown = () => {
   stop.abort();
   health?.close();
-  void Promise.all([relay, retention, deadlinesLoop, watch])
+  void Promise.all([relay, retention, deadlinesLoop, catalogLoop, watch])
     .then(() => Promise.allSettled([pool.end(), telemetry.shutdown()]))
     .finally(() => process.exit(0));
   setTimeout(() => process.exit(1), 15_000).unref();

@@ -9,7 +9,7 @@
     "start": "node --enable-source-maps dist/main.mjs",
     "test": "vitest run --exclude \"test/**/*.pg.test.ts\"",
     "dev": "tsx watch src/server.ts",
-    "test:db": "vitest run --no-file-parallelism test/api.pg.test.ts test/field.pg.test.ts test/tracking.pg.test.ts test/intel.pg.test.ts"
+    "test:db": "vitest run --no-file-parallelism test/api.pg.test.ts test/field.pg.test.ts test/tracking.pg.test.ts test/intel.pg.test.ts test/catalog.pg.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -36,6 +36,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@lugsy/fitment-data-adapter": "workspace:*",
+    "@lugsy/quote-engine": "workspace:*",
     "@lugsy/sdk": "workspace:*",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",

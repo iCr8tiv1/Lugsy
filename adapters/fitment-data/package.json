@@ -1,0 +1,10 @@
+{
+  "name": "@lugsy/fitment-data-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vehicle fitment and the tire and wheel catalog, behind one interface (ADR 0011, 0035). A labelled sample catalog until a provider is signed up.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p .", "test": "vitest run" },
+  "devDependencies": { "@lugsy/fitment-engine": "workspace:*" }
+}

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { BookingOffers, BookingSite, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, PricedOffer } from '@lugsy/contracts';
+import type { BookingOffers, BookingSite, BookingVehicleCatalog, BookingVehicles, CreatedOnlineBooking, GeocodedAddress, OnlineBooking, PricedCatalogTire, PricedOffer } from '@lugsy/contracts';
 import { hasCardForm, mountCardForm, type CardForm, type CardFormSetup } from '@lugsy/payments-adapter/browser';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
+import { TireImage } from './ProductArt';
 import {
   STEPS,
   countdown,
@@ -18,7 +19,8 @@ import {
 } from './logic';
 
 /*
- * A company's booking site: the customer picks tires for their vehicle, gives the address, picks a time,
+ * A company's booking site: the customer picks their vehicle (or types the tire size) and the tires that
+ * fit, gives the address, picks a time,
  * leaves their details and saves a card (saved, not charged). The time is held while they do the card.
  * Shown only when the company has the booking_site flag on; the API flow underneath works either way.
  * The card form is the payment provider's own, behind the payments adapter (ADR 0030): card details go
@@ -29,6 +31,50 @@ import {
 type Site = BookingSite;
 type Offers = BookingOffers;
 type Offer = PricedOffer;
+type Catalog = BookingVehicleCatalog;
+type Level = BookingVehicles['level'];
+type Option = BookingVehicles['options'][number];
+
+/** A tire the customer can pick: one of the company's own offers, or a catalog tire for their vehicle (ADR 0035). */
+interface Choice {
+  key: string;
+  brand: string;
+  model: string;
+  size: string;
+  season: string;
+  /** Load index and speed rating, like 102H, where known. */
+  spec: string | null;
+  /** Treadwear, traction and temperature grades, like 700 A B, where known. */
+  utqg: string | null;
+  /** The catalog's photo; null shows a drawing instead. */
+  imageUrl: string | null;
+  featured: boolean;
+  unitPriceCents: number;
+  lines: Offer['lines'];
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+  pick: { offerId: string } | { catalogTire: { productId: string; vehicleId: string } };
+}
+const fromOffer = (o: Offer): Choice => ({ ...o, key: o.offerId, spec: null, utqg: null, imageUrl: null, featured: false, pick: { offerId: o.offerId } });
+const fromCatalog = (t: PricedCatalogTire, vehicleId: string): Choice => ({
+  ...t,
+  key: t.productId,
+  spec: t.loadIndex !== null && t.speedRating ? `${t.loadIndex}${t.speedRating}` : null,
+  pick: { catalogTire: { productId: t.productId, vehicleId } },
+});
+/** The same tire in a fresh catalog (prices may have changed), wherever its size sits. */
+const findChoice = (c: Catalog, key: string | undefined): Choice | null => {
+  if (!key) return null;
+  for (const size of c.sizes) {
+    const t = size.tires.find((x) => x.productId === key);
+    if (t) return fromCatalog(t, c.vehicle.id);
+  }
+  return null;
+};
+const sizeLabel = (s: Catalog['sizes'][number], staggered: boolean) => (staggered ? (s.position === 'rear' ? 'Rear' : 'Front') : s.oe ? 'Factory size' : 'Also fits');
+const LEVELS: Level[] = ['year', 'make', 'model', 'trim'];
+const LEVEL_LABEL: Record<Level, string> = { year: 'Year', make: 'Make', model: 'Model', trim: 'Trim' };
 type Created = CreatedOnlineBooking;
 type Status = OnlineBooking;
 type Located = GeocodedAddress;
@@ -88,7 +134,14 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
   const [vehicle, setVehicle] = useState({ year: '', make: '', model: '', size: '' });
   const [count, setCount] = useState(4);
   const [offers, setOffers] = useState<Offers | null>(null);
-  const [offer, setOffer] = useState<Offer | null>(null);
+  const [offer, setOffer] = useState<Choice | null>(null);
+  // Vehicle search (ADR 0035): the picker's lists and picks, and what fits the picked vehicle.
+  const [mode, setMode] = useState<'vehicle' | 'size'>('size');
+  const [lists, setLists] = useState<Partial<Record<Level, Option[]>>>({});
+  const [picked, setPicked] = useState<Partial<Record<Level, string>>>({});
+  const [loadingLevel, setLoadingLevel] = useState<Level | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [sizeIndex, setSizeIndex] = useState(0);
   const [address, setAddress] = useState({ line1: '', line2: '', city: '', region: '', postalCode: '', siteNotes: '' });
   const [located, setLocated] = useState<Located | null>(null);
   const [days, setDays] = useState<DayOfWindows[] | null>(null);
@@ -109,6 +162,7 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
         const s = await client.call('getBookingSite', { params: { slug } });
         if (!live) return;
         setSite({ kind: 'ready', site: s });
+        if (s.vehicleSearch) setMode('vehicle');
         document.title = `Book tires · ${s.name}`;
         const saved = store.read(slug);
         if (!saved) return;
@@ -144,8 +198,16 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
     heading.current?.focus({ preventScroll: true });
   }, [step]);
 
-  const size = readTireSize(vehicle.size);
   const s = site.kind === 'ready' ? site.site : null;
+  const sizeTab = mode === 'vehicle' ? (catalog?.sizes[sizeIndex] ?? null) : null;
+  const size = mode === 'vehicle' ? (sizeTab?.size ?? null) : readTireSize(vehicle.size);
+  const choices: Choice[] = mode === 'vehicle' ? (sizeTab && catalog ? sizeTab.tires.map((t) => fromCatalog(t, catalog.vehicle.id)) : []) : (offers?.items.map(fromOffer) ?? []);
+  const vehicleId = picked.trim ? (lists.trim?.find((o) => o.value === picked.trim)?.vehicleId ?? null) : null;
+
+  // The picker's first list, once the site says it searches by vehicle.
+  useEffect(() => {
+    if (mode === 'vehicle' && s?.vehicleSearch && !lists.year && loadingLevel === null) void loadLevel('year', {});
+  }, [mode, s?.vehicleSearch]);
   const timeZone = s?.timeZone ?? 'UTC';
 
   function go(next: Step, message: string | null = null) {
@@ -169,11 +231,17 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
 
   /** Fresh data for the step the customer is sent back to. */
   async function reload(to: Step) {
-    if (to === 'tires' && size) {
+    if (to === 'tires' && mode === 'vehicle' && catalog) {
+      const c = await loadCatalog(catalog.vehicle.id, count).catch(() => null);
+      if (c) setOffer((cur) => findChoice(c, cur?.key));
+    } else if (to === 'tires' && size) {
       const o = await client.call('listBookingOffers', { params: { slug }, query: { size, count } }).catch(() => null);
       if (o) {
         setOffers(o);
-        setOffer((cur) => o.items.find((i) => i.offerId === cur?.offerId) ?? null);
+        setOffer((cur) => {
+          const found = o.items.find((i) => i.offerId === cur?.key);
+          return found ? fromOffer(found) : null;
+        });
       }
     }
     if (to === 'time') {
@@ -189,15 +257,71 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
     setDay(0);
   }
 
+  // The vehicle picker -------------------------------------------------
+
+  async function loadLevel(level: Level, sel: Partial<Record<Level, string>>) {
+    setLoadingLevel(level);
+    try {
+      const query = { ...(sel.year ? { year: Number(sel.year) } : {}), ...(sel.make ? { make: sel.make } : {}), ...(sel.model ? { model: sel.model } : {}) };
+      const r = await client.call('listBookingVehicles', { params: { slug }, query });
+      setLists((cur) => ({ ...cur, [r.level]: r.options }));
+      // A model with one trim needs no choice.
+      if (r.level === 'trim' && r.options.length === 1) setPicked((cur) => ({ ...cur, trim: r.options[0]!.value }));
+    } catch (e) {
+      setNotice(messageOf(e, 'We could not load the vehicle list.'));
+    } finally {
+      setLoadingLevel(null);
+    }
+  }
+
+  /** Picks a value at one level; everything below it is cleared and the next list loads. */
+  function choose(level: Level, value: string) {
+    const i = LEVELS.indexOf(level);
+    const next: Partial<Record<Level, string>> = {};
+    for (const l of LEVELS.slice(0, i)) if (picked[l]) next[l] = picked[l];
+    if (value) next[level] = value;
+    setPicked(next);
+    setLists((cur) => Object.fromEntries(Object.entries(cur).filter(([l]) => LEVELS.indexOf(l as Level) <= i)));
+    setCatalog(null);
+    setOffer(null);
+    setNotice(null);
+    const after = LEVELS[i + 1];
+    if (value && after) void loadLevel(after, next);
+  }
+
+  async function loadCatalog(id: string, n: number): Promise<Catalog> {
+    let c = await client.call('getBookingVehicleCatalog', { params: { slug, vehicleId: id }, query: { count: n } });
+    // Front and rear tires differ: they go on by the axle, two at a time.
+    if (c.vehicle.staggered && n > 2) {
+      setCount(2);
+      c = await client.call('getBookingVehicleCatalog', { params: { slug, vehicleId: id }, query: { count: 2 } });
+    }
+    setCatalog(c);
+    return c;
+  }
+
   // Step handlers -----------------------------------------------------
 
   const vehicleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (mode === 'vehicle') {
+      if (!vehicleId) return setNotice('Pick the year, make, model and trim of your vehicle.');
+      void act(async () => {
+        const c = await loadCatalog(vehicleId, count);
+        setSizeIndex(0);
+        setOffer((cur) => findChoice(c, cur?.key));
+        go('tires');
+      });
+      return;
+    }
     if (!size) return setNotice('Enter the tire size from the side of your tire, like 225/65R17.');
     void act(async () => {
       const o = await client.call('listBookingOffers', { params: { slug }, query: { size, count } });
       setOffers(o);
-      setOffer((cur) => o.items.find((i) => i.offerId === cur?.offerId) ?? null);
+      setOffer((cur) => {
+        const found = o.items.find((i) => i.offerId === cur?.key);
+        return found ? fromOffer(found) : null;
+      });
       go('tires');
     });
   };
@@ -228,10 +352,13 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
     if (!offer || !slot || !located || !size) return go('vehicle');
     if (!phone) return setNotice('Enter a mobile number we can reach you on, like (813) 555-0142.');
     if (email === null) return setNotice('That email address does not look right.');
+    const v = catalog && mode === 'vehicle' ? catalog.vehicle : null;
     const body = {
-      offerId: offer.offerId,
+      ...offer.pick,
       tireCount: count,
-      vehicle: { ...(vehicle.year ? { year: Number(vehicle.year) } : {}), make: vehicle.make.trim(), model: vehicle.model.trim(), tireSize: size },
+      vehicle: v
+        ? { year: v.year, make: v.make, model: v.model, trim: v.trim, tireSize: size }
+        : { ...(vehicle.year ? { year: Number(vehicle.year) } : {}), make: vehicle.make.trim(), model: vehicle.model.trim(), tireSize: size },
       location: {
         address: { line1: address.line1.trim(), ...(address.line2.trim() ? { line2: address.line2.trim() } : {}), city: address.city.trim(), region: address.region.trim(), postalCode: address.postalCode.trim(), country: 'US' },
         lat: located.lat,
@@ -373,21 +500,46 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
         {step === 'vehicle' && (
           <form onSubmit={vehicleSubmit} noValidate>
             <h1 ref={heading} tabIndex={-1}>Book tires, fitted where you are</h1>
-            <p className="muted">We come to your home or work and fit new tires on the spot.</p>
-            <div className="row3">
-              <Field label="Year">
-                <select value={vehicle.year} onChange={(e) => setVehicle({ ...vehicle, year: e.target.value })}>
-                  <option value="">Any</option>
-                  {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-                </select>
-              </Field>
-              <Field label="Make"><input required autoComplete="off" value={vehicle.make} placeholder="Toyota" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, make: e.target.value })} /></Field>
-              <Field label="Model"><input required autoComplete="off" value={vehicle.model} placeholder="RAV4" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, model: e.target.value })} /></Field>
-            </div>
-            <Field label="Tire size" hint={size ? `We read that as ${size}.` : 'Printed on the side of your tire, like 225/65R17.'}>
-              <input required inputMode="text" autoCapitalize="characters" autoComplete="off" value={vehicle.size} placeholder="225/65R17" aria-invalid={vehicle.size !== '' && !size} onChange={(e) => setVehicle({ ...vehicle, size: e.target.value })} />
-            </Field>
-            <SizeHint />
+            {mode === 'vehicle' ? (
+              <>
+                <p className="muted">Tell us your vehicle and we’ll show the tires that fit. We come to your home or work and fit them on the spot.</p>
+                <div className="pick">
+                  {LEVELS.map((level, i) => {
+                    const options = lists[level];
+                    const ready = i === 0 || Boolean(picked[LEVELS[i - 1]!]);
+                    const loading = loadingLevel === level;
+                    return (
+                      <Field key={level} label={LEVEL_LABEL[level]}>
+                        <select value={picked[level] ?? ''} disabled={!ready || !options || loading} aria-busy={loading} onChange={(e) => choose(level, e.target.value)}>
+                          <option value="">{loading ? 'Loading…' : !ready ? `Pick ${LEVEL_LABEL[LEVELS[i - 1]!].toLowerCase()} first` : `Choose ${LEVEL_LABEL[level].toLowerCase()}`}</option>
+                          {options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </Field>
+                    );
+                  })}
+                </div>
+                <button type="button" className="btn link" onClick={() => { setMode('size'); setNotice(null); }}>I know my tire size</button>
+              </>
+            ) : (
+              <>
+                <p className="muted">We come to your home or work and fit new tires on the spot.</p>
+                <div className="row3">
+                  <Field label="Year">
+                    <select value={vehicle.year} onChange={(e) => setVehicle({ ...vehicle, year: e.target.value })}>
+                      <option value="">Any</option>
+                      {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Make"><input required autoComplete="off" value={vehicle.make} placeholder="Toyota" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, make: e.target.value })} /></Field>
+                  <Field label="Model"><input required autoComplete="off" value={vehicle.model} placeholder="RAV4" maxLength={60} onChange={(e) => setVehicle({ ...vehicle, model: e.target.value })} /></Field>
+                </div>
+                <Field label="Tire size" hint={size ? `We read that as ${size}.` : 'Printed on the side of your tire, like 225/65R17.'}>
+                  <input required inputMode="text" autoCapitalize="characters" autoComplete="off" value={vehicle.size} placeholder="225/65R17" aria-invalid={vehicle.size !== '' && !size} onChange={(e) => setVehicle({ ...vehicle, size: e.target.value })} />
+                </Field>
+                <SizeHint />
+                {s.vehicleSearch && <button type="button" className="btn link" onClick={() => { setMode('vehicle'); setNotice(null); }}>Look up by vehicle instead</button>}
+              </>
+            )}
             <fieldset className="field">
               <legend>How many tires?</legend>
               <div className="chips">
@@ -396,33 +548,64 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
                 ))}
               </div>
             </fieldset>
-            <Actions busy={busy} disabled={!vehicle.make.trim() || !vehicle.model.trim() || !size} label="See tires" />
+            <Actions busy={busy} disabled={mode === 'vehicle' ? !vehicleId : !vehicle.make.trim() || !vehicle.model.trim() || !size} label="See tires" />
           </form>
         )}
 
-        {step === 'tires' && offers && (
+        {step === 'tires' && (mode === 'vehicle' ? catalog : offers) && (
           <div>
-            <h1 ref={heading} tabIndex={-1}>Pick your tires</h1>
-            <p className="muted">{count} × {offers.size}. Prices include fitting, valves, disposal of the old tires and the mobile visit.</p>
-            {offers.items.length === 0 ? (
+            <h1 ref={heading} tabIndex={-1}>{catalog && mode === 'vehicle' ? `Tires for your ${catalog.vehicle.year} ${catalog.vehicle.make} ${catalog.vehicle.model}` : 'Pick your tires'}</h1>
+            <p className="muted">
+              {count} × {size}{catalog && mode === 'vehicle' ? ` · ${catalog.vehicle.trim}` : ''}. Prices include fitting, valves, disposal of the old tires and the mobile visit.
+            </p>
+            {catalog && mode === 'vehicle' && catalog.sizes.length > 1 && (
+              <>
+                <div className="size-tabs" role="radiogroup" aria-label="Tire size">
+                  {catalog.sizes.map((t, i) => (
+                    <button key={`${t.position}-${t.size}`} type="button" role="radio" aria-checked={sizeIndex === i} className={`size-tab${sizeIndex === i ? ' on' : ''}`} onClick={() => { setSizeIndex(i); setOffer(null); }}>
+                      <span className="size-tab-k">{sizeLabel(t, catalog.vehicle.staggered)}</span>
+                      <span className="size-tab-v">{t.size}</span>
+                    </button>
+                  ))}
+                </div>
+                {catalog.vehicle.staggered && <p className="hint">Your front and rear tires are different sizes. Book each axle on its own.</p>}
+              </>
+            )}
+            {catalog?.sample && mode === 'vehicle' && <p className="demo-hint">Sample catalog: real tires with researched prices. Final prices are set when the catalog goes live.</p>}
+            {choices.length === 0 ? (
               <div className="empty">
-                <p><strong>No tires in {offers.size} online right now.</strong></p>
-                <p className="muted">Check the size, or contact {s.name} and they can order them for you.</p>
+                <p><strong>No tires in {size} online right now.</strong></p>
+                <p className="muted">{mode === 'vehicle' ? 'Try another size above, or contact' : 'Check the size, or contact'} {s.name} and they can order them for you.</p>
               </div>
             ) : (
               <div className="options" role="radiogroup" aria-label="Tires">
-                {offers.items.map((o) => (
-                  <button key={o.offerId} type="button" role="radio" aria-checked={offer?.offerId === o.offerId} className={`option${offer?.offerId === o.offerId ? ' on' : ''}`} onClick={() => setOffer(o)}>
+                {choices.map((o) => (
+                  <button key={o.key} type="button" role="radio" aria-checked={offer?.key === o.key} className={`option${offer?.key === o.key ? ' on' : ''}`} onClick={() => setOffer(o)}>
+                    <TireImage imageUrl={o.imageUrl} season={o.season} label={`${o.brand} ${o.model}`} size={44} />
                     <span className="opt-main">
-                      <span className="opt-title">{o.brand} {o.model}</span>
-                      <span className="opt-sub">{SEASON[o.season] ?? o.season} · {money(o.unitPriceCents, offers.currency)} a tire</span>
+                      <span className="opt-title">{o.brand} {o.model}{o.featured && <span className="badge-rec">Recommended</span>}</span>
+                      <span className="opt-sub">{[SEASON[o.season] ?? o.season, o.spec, `${money(o.unitPriceCents, s.currency)} a tire`].filter(Boolean).join(' · ')}</span>
                     </span>
-                    <span className="opt-price">{money(o.totalCents, offers.currency)}<small>total</small></span>
+                    <span className="opt-price">{money(o.totalCents, s.currency)}<small>total</small></span>
                   </button>
                 ))}
               </div>
             )}
-            {offer && <Breakdown offer={offer} currency={offers.currency} />}
+            {offer && (
+              <div className="picked" aria-live="polite">
+                <TireImage imageUrl={offer.imageUrl} season={offer.season} label={`${offer.brand} ${offer.model}`} size={92} />
+                <div>
+                  <p className="picked-name">{offer.brand} {offer.model}</p>
+                  <dl className="specs">
+                    <div><dt>Size</dt><dd>{offer.size}</dd></div>
+                    <div><dt>Season</dt><dd>{SEASON[offer.season] ?? offer.season}</dd></div>
+                    {offer.spec && <div><dt>Load and speed</dt><dd>{offer.spec}</dd></div>}
+                    {offer.utqg && <div><dt>Treadwear grade</dt><dd>{offer.utqg}</dd></div>}
+                  </dl>
+                </div>
+              </div>
+            )}
+            {offer && <Breakdown offer={offer} currency={s.currency} />}
             <Actions busy={busy} disabled={!offer} label="Continue" onNext={() => go('address')} onBack={() => go('vehicle')} />
           </div>
         )}
@@ -672,7 +855,7 @@ function Actions({ busy, disabled, label, onNext, onBack }: { busy: boolean; dis
   );
 }
 
-function Breakdown({ offer, currency }: { offer: Offer; currency: string }) {
+function Breakdown({ offer, currency }: { offer: Choice; currency: string }) {
   const lines = useMemo(() => offer.lines.filter((l) => l.kind !== 'tax'), [offer]);
   return (
     <details className="breakdown">

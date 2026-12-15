@@ -25,6 +25,7 @@ import { cardSetupByRef, checkCardSaved, getProviderAccount, linkCardToJob, remo
 import { createQuote, decideQuote, previewPrice } from '@lugsy/quote';
 import { ApiError } from '../errors';
 import { addressNotFound, lookUp, mapsUnavailable } from '../maps';
+import { catalogState, catalogTirePriceNow, resolveCatalogTire } from './catalog';
 
 type GeocodedAddressView = z.infer<typeof GeocodedAddress>;
 
@@ -100,6 +101,7 @@ export async function bookingSite(tx: Tx): Promise<BookingSite> {
     windowMinutes: page.settings.windowMinutes,
     horizonDays: page.settings.horizonDays,
     website: (await currentOrgFlags(tx)).has('booking_site'),
+    ...(await catalogState(tx).then((c) => ({ vehicleSearch: c !== null, wheels: c?.wheels ?? false, catalogSample: c?.source.kind === 'sample' }))),
   };
 }
 
@@ -185,11 +187,8 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
   const page = await pageContext(tx);
   if (!(await accepting(tx))) throw notAccepting();
 
-  const offer = await getTireOffer(tx, body.offerId);
-  if (!offer || !offer.active) throw new ApiError(422, 'booking.offer_not_found', 'That tire is not offered here');
-  if (offer.size !== normalizeSize(body.vehicle.tireSize)) {
-    throw new ApiError(422, 'booking.size_mismatch', 'That tire does not fit this vehicle', `The vehicle takes ${body.vehicle.tireSize}; this tire is ${offer.size}.`);
-  }
+  // The tire: one of the company's offers, or a catalog tire for a catalog vehicle (ADR 0035).
+  const tire = await chosenTire(tx, body);
   // With address lookup on, the technician is sent to where the address is, not to a point the browser sent.
   let location = body.location;
   if (deps.geocoder) {
@@ -199,8 +198,8 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
   }
   if (!(await inServiceArea(tx, location))) throw new ApiError(422, 'booking.out_of_area', 'That address is outside the service area');
 
-  const description = describeTire(offer);
-  const priced = await previewPrice(tx, { tirePriceCents: offer.unitPriceCents, tireCount: body.tireCount, tireDescription: description });
+  const description = tire.description;
+  const priced = await previewPrice(tx, { tirePriceCents: tire.unitPriceCents, tireCount: body.tireCount, tireDescription: description });
   if (!priced.ok) throw notAccepting();
   if (priced.totalCents !== body.quotedTotalCents) {
     throw new ApiError(409, 'booking.price_changed', 'The price has changed', `The total is now ${priced.totalCents} cents. Show the new price and ask again.`);
@@ -217,9 +216,10 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
     idempotencyKey,
     requestHash: hash,
     window: body.window,
-    offerId: offer.id,
+    offerId: tire.offerId,
+    tireProductId: tire.catalogProductId,
     tireCount: body.tireCount,
-    unitPriceCents: offer.unitPriceCents,
+    unitPriceCents: tire.unitPriceCents,
     totalCents: priced.totalCents,
     currency: priced.currency,
     holdId: hold.holdId,
@@ -227,12 +227,35 @@ export async function createBooking(tx: Tx, deps: BookingFlowDeps, idempotencyKe
     details: {
       contact: body.contact,
       marketingOk: body.marketingOk,
-      vehicle: body.vehicle,
+      vehicle: { ...body.vehicle, ...(tire.fitment ? { fitment: tire.fitment } : {}) },
       location,
-      tire: { description, productId: offer.productId },
+      tire: { description, productId: tire.productId },
     },
   });
   return withCard(tx, deps, booking);
+}
+
+interface ChosenTire {
+  offerId: string | null;
+  catalogProductId: string | null;
+  /** The catalog product the quote line points at, when known. */
+  productId: string | null;
+  unitPriceCents: number;
+  description: string;
+  fitment: { source: string; ref: string } | null;
+}
+
+async function chosenTire(tx: Tx, body: CreateBody): Promise<ChosenTire> {
+  if (body.catalogTire) {
+    const c = await resolveCatalogTire(tx, body.catalogTire, body.vehicle.tireSize);
+    return { offerId: null, catalogProductId: c.tire.id, productId: c.tire.id, unitPriceCents: c.unitPriceCents, description: c.description, fitment: { source: c.vehicle.source, ref: c.vehicle.sourceRef } };
+  }
+  const offer = body.offerId ? await getTireOffer(tx, body.offerId) : null;
+  if (!offer || !offer.active) throw new ApiError(422, 'booking.offer_not_found', 'That tire is not offered here');
+  if (offer.size !== normalizeSize(body.vehicle.tireSize)) {
+    throw new ApiError(422, 'booking.size_mismatch', 'That tire does not fit this vehicle', `The vehicle takes ${body.vehicle.tireSize}; this tire is ${offer.size}.`);
+  }
+  return { offerId: offer.id, catalogProductId: null, productId: offer.productId, unitPriceCents: offer.unitPriceCents, description: describeTire(offer), fitment: null };
 }
 
 async function withCard(tx: Tx, deps: BookingFlowDeps, booking: OnlineBookingRecord) {
@@ -295,7 +318,9 @@ async function finalize(tx: Tx, booking: OnlineBookingRecord): Promise<OnlineBoo
   const now = (await tx.query<{ now: Date }>('select now() as now')).rows[0]?.now.getTime() ?? 0;
   if (Date.parse(booking.window.start) <= now) return fail(tx, booking, 'expired');
 
-  // The price list may have changed since the customer saw the price. Refuse rather than charge another amount.
+  // The price list (and, for a catalog tire, its list price or the catalog rules) may have changed since the
+  // customer saw the price. Refuse rather than charge another amount.
+  if (booking.tireProductId && (await catalogTirePriceNow(tx, booking.tireProductId)) !== booking.unitPriceCents) return fail(tx, booking, 'price_changed');
   const priced = await previewPrice(tx, { tirePriceCents: booking.unitPriceCents, tireCount: booking.tireCount, tireDescription: details.tire.description });
   if (!priced.ok || priced.totalCents !== booking.totalCents || priced.currency !== booking.currency) return fail(tx, booking, 'price_changed');
 
@@ -307,7 +332,12 @@ async function finalize(tx: Tx, booking: OnlineBookingRecord): Promise<OnlineBoo
   const customer = await createCustomer(tx, { name: details.contact.name, phone: details.contact.phone, email: details.contact.email ?? null, marketingOk: details.marketingOk, textsOk: details.contact.textUpdates ?? false, allowDuplicate: true });
   if (!customer.ok) throw new Error('creating the customer for an online booking failed');
   const customerId = customer.customer.id;
-  const vehicle = await addVehicle(tx, customerId, { year: details.vehicle.year, make: details.vehicle.make, model: details.vehicle.model, frontTireSize: details.vehicle.tireSize });
+  const vehicle = await addVehicle(
+    tx,
+    customerId,
+    { year: details.vehicle.year, make: details.vehicle.make, model: details.vehicle.model, trim: details.vehicle.trim, frontTireSize: details.vehicle.tireSize },
+    { fitment: details.vehicle.fitment },
+  );
   const location = await addLocation(tx, customerId, { label: 'Online booking', address: details.location.address, lat: details.location.lat, lng: details.location.lng, siteNotes: details.location.siteNotes });
   if (!vehicle || !location) throw new Error('adding the vehicle or location for an online booking failed');
 

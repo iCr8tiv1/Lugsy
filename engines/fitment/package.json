@@ -1,0 +1,14 @@
+{
+  "name": "@lugsy/fitment-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Which tires, wheels and packages fit a vehicle (ADR 0035). Pure: no database, network, clock or randomness.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  }
+}
