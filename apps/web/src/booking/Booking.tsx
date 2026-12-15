@@ -571,7 +571,7 @@ export function Booking({ slug, client, demo }: { slug: string; client: LugsyCli
                 {catalog.vehicle.staggered && <p className="hint">Your front and rear tires are different sizes. Book each axle on its own.</p>}
               </>
             )}
-            {catalog?.sample && mode === 'vehicle' && <p className="demo-hint">Sample catalog: these tires and prices are examples while the catalog is being set up.</p>}
+            {catalog?.sample && mode === 'vehicle' && <p className="demo-hint">Sample catalog: real tires with researched prices. Final prices are set when the catalog goes live.</p>}
             {choices.length === 0 ? (
               <div className="empty">
                 <p><strong>No tires in {size} online right now.</strong></p>

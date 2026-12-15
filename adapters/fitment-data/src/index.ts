@@ -5,8 +5,8 @@
  * tables, which every company reads.
  *
  * Providers today:
- * - `sample`: a small built-in catalog (common US vehicles, real tire models, wheels from made-up
- *   brands) with sample prices. For development and staging, and labelled as a sample everywhere it shows.
+ * - `sample`: a small built-in catalog (common US vehicles, real tires and wheels with their published
+ *   specs, researched prices). For development and staging, and labelled as a sample everywhere it shows.
  * - `none`: no catalog. The default in production until a provider is signed up.
  * A paid provider (Tirelibrary, Wheel-Size.com, DriveRightData, …) is a new file here behind the same
  * interface; its terms decide whether it may be stored (see ADR 0035 before adding one).

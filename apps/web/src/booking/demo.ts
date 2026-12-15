@@ -1,5 +1,6 @@
 import type { PricedOffer } from '@lugsy/contracts';
 import { LugsyApiError, type LugsyClient } from '@lugsy/sdk';
+import { DEMO_TIRES } from './demo-catalog';
 
 /*
  * The booking site's demo: a pretend tire company in Tampa, so the site can be tried with no server.
@@ -13,11 +14,12 @@ type Price = PricedOffer;
 const fail = (status: number, code: string, title: string) => new LugsyApiError(status, { type: 'about:blank', status, code, title } as never);
 const uid = (n: number) => `0190f3c4-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
+/** The offers for "I know my tire size": real tire lines at their 17-inch list price, scaled for other sizes. */
 const TIRES = [
-  { brand: 'Michelin', model: 'Defender2', season: 'all_season', unitPriceCents: 18900 },
-  { brand: 'Continental', model: 'TrueContact Tour', season: 'all_season', unitPriceCents: 16400 },
-  { brand: 'Goodyear', model: 'Assurance WeatherReady', season: 'all_weather', unitPriceCents: 17200 },
-  { brand: 'General', model: 'AltiMAX RT45', season: 'all_season', unitPriceCents: 11900 },
+  { brand: 'Michelin', model: 'Defender2', season: 'all_season', unitPriceCents: 20999 },
+  { brand: 'Continental', model: 'TrueContact Tour 54', season: 'all_season', unitPriceCents: 17999 },
+  { brand: 'Goodyear', model: 'Assurance WeatherReady2', season: 'all_weather', unitPriceCents: 21999 },
+  { brand: 'General', model: 'AltiMAX RT45', season: 'all_season', unitPriceCents: 17200 },
 ] as const;
 /** A few catalog vehicles for the demo's vehicle search: year, make, model, trim and their tire sizes. */
 const VEHICLES = [
@@ -39,6 +41,8 @@ const sizeFactor = (size: string) => {
   const m = /(\d{3})\/\d{2}R(\d{2})$/.exec(size);
   return m ? 1 + 0.09 * (Number(m[2]) - 17) + Math.max(0, Number(m[1]) - 225) * 0.002 : 1;
 };
+/** An offer line priced for a size. */
+const atSize = (t: (typeof TIRES)[number], size: string) => ({ ...t, unitPriceCents: Math.round((t.unitPriceCents * sizeFactor(size)) / 100) * 100 - 1 });
 const TIME_ZONE = 'America/New_York';
 const HOLD_MS = 10 * 60_000;
 
@@ -132,16 +136,16 @@ export function createBookingDemo(nowMs: () => number = () => Date.now()): Lugsy
         sample: true,
         sizes: v.sizes.map((raw, n) => {
           const [position, size] = raw.includes(':') ? [raw.startsWith('F') ? 'front' : 'rear', raw.slice(2)] : ['both', raw];
-          const tires = TIRES.map((t, k) => {
-            const unit = Math.round((t.unitPriceCents * sizeFactor(size!)) / 100) * 100 - 1;
-            const p = price({ ...t, unitPriceCents: unit }, k, size!, count);
-            return {
-              productId: uid(20 + k * 50 + v.sizes.indexOf(raw)), brand: p.brand, model: p.model, size: p.size, season: p.season, loadIndex: 98 + k, speedRating: 'H', utqg: null,
-              imageUrl: null, featured: t.brand === 'Goodyear', unitPriceCents: p.unitPriceCents, lines: p.lines, subtotalCents: p.subtotalCents, taxCents: p.taxCents, totalCents: p.totalCents,
-            };
+          const tires = DEMO_TIRES.flatMap(([brand, model, tireSize, season, loadIndex, speedRating, utqg, listCents], k) => {
+            if (tireSize !== size) return [];
+            const p = price({ brand, model, season, unitPriceCents: listCents }, k, size, count);
+            return [{
+              productId: uid(2000 + k), brand, model, size, season, loadIndex, speedRating, utqg,
+              imageUrl: null, featured: brand === 'Goodyear', unitPriceCents: p.unitPriceCents, lines: p.lines, subtotalCents: p.subtotalCents, taxCents: p.taxCents, totalCents: p.totalCents,
+            }];
           });
           tires.sort((a, b) => Number(b.featured) - Number(a.featured) || a.totalCents - b.totalCents);
-          return { position, size, oe: n === 0 || staggered, tires };
+          return { position, size, oe: n === 0 || staggered, tires: tires.slice(0, 12) };
         }),
         wheels: [],
         packages: [],
@@ -150,7 +154,7 @@ export function createBookingDemo(nowMs: () => number = () => Date.now()): Lugsy
     listBookingOffers: (i) => {
       const size = String(i.query?.size);
       const count = Number(i.query?.count ?? 4);
-      return { size, count, currency: 'USD', items: TIRES.map((t, n) => price(t, n, size, count)) };
+      return { size, count, currency: 'USD', items: TIRES.map((t, n) => price(atSize(t, size), n, size, count)) };
     },
     listBookingWindows: () => ({ timeZone: TIME_ZONE, windows: windows() }),
     geocodeBookingAddress: (i) => {
@@ -172,7 +176,7 @@ export function createBookingDemo(nowMs: () => number = () => Date.now()): Lugsy
       } else {
         const offerIndex = TIRES.findIndex((_, n) => uid(10 + n) === body.offerId);
         if (offerIndex < 0) throw fail(422, 'booking.offer_not_found', 'That tire is no longer offered');
-        total = price(TIRES[offerIndex]!, offerIndex, body.vehicle.tireSize, body.tireCount).totalCents;
+        total = price(atSize(TIRES[offerIndex]!, body.vehicle.tireSize), offerIndex, body.vehicle.tireSize, body.tireCount).totalCents;
       }
       if (total !== body.quotedTotalCents) throw fail(409, 'booking.price_changed', 'Prices changed');
       if (!/^33[56]\d\d$/.test(body.location.address.postalCode)) throw fail(422, 'booking.out_of_area', 'That address is outside the service area');

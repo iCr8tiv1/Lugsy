@@ -100,7 +100,7 @@ function TireArt({ season, size, label }: { season: Season; size: number; label:
 const FINISH: Array<{ match: RegExp; face: string; edge: string; window: string }> = [
   { match: /gloss black/i, face: '#15181c', edge: '#4a525c', window: '#8d959f' },
   { match: /matte black/i, face: '#26292e', edge: '#50565d', window: '#8d959f' },
-  { match: /graphite|gunmetal/i, face: '#454c56', edge: '#6c737d', window: '#a3aab3' },
+  { match: /graphite|gunmetal|gr[ae]y/i, face: '#454c56', edge: '#6c737d', window: '#a3aab3' },
   { match: /bronze/i, face: '#8a6a3e', edge: '#ab8a5c', window: '#2a2e34' },
   { match: /machined|silver|chrome/i, face: '#c3c9d1', edge: '#e6e9ee', window: '#2a2e34' },
 ];

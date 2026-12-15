@@ -38,7 +38,11 @@ Providers looked at (December 2026):
    - A source that sends no vehicles or no tires is refused, so it can never switch the whole catalog off.
    - A provider whose terms forbid storing its data gets a live adapter instead, decided when it is signed up.
 3. **Behind an adapter** (`adapters/fitment-data`). The `sample` source is common US vehicles with factory
-   specs, real tire lines and two made-up wheel brands, all at sample prices.
+   specs and real tires and wheels with their published sizes, load and speed ratings, UTQG, offsets, bores
+   and load ratings, researched from US retailers (sources listed in `sample-tires.ts` and `sample-wheels.ts`).
+   - Prices are a retailer's published price where one was found, and otherwise estimated from the same
+     line's published price by rim and width. They are sample prices all the same.
+   - Every factory size in the sample has at least three tires that carry its load (a test checks it).
    - The booking site labels it as a sample.
    - Production refuses it: its default is `none`.
 4. **A pure fitment engine** (`engines/fitment`, `fitment-engine@1.0.0`, with a regression set):
@@ -73,8 +77,8 @@ Providers looked at (December 2026):
      - a tire's tread by season;
      - a wheel's finish colours, spoke style (stable per model) and the vehicle's lug count.
    - Drawings are labelled as illustrations for screen readers and never imitate a brand's design.
-   - The sample catalog has no photos: its tires are real lines whose photos belong to their makers, and its
-     wheels are made up.
+   - The sample catalog has no photos: its tires and wheels are real products whose photos belong to their
+     makers, so they show as drawings until a licensed provider's photos sync.
    - Photos are linked, not copied. Whether a provider's photos are copied into LUGSY's own storage is
      decided by its terms when it is signed up.
 

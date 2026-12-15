@@ -295,6 +295,9 @@ importers:
         specifier: ^19.2.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@lugsy/fitment-data-adapter':
+        specifier: workspace:*
+        version: link:../../adapters/fitment-data
       '@types/react':
         specifier: ^19.2.0
         version: 19.3.3
